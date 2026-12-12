@@ -1,4 +1,4 @@
-// Riftclip Insights: analytics over every match, shared by the desktop
+// Riftclips Insights: analytics over every match, shared by the desktop
 // window and the website (web/site/insights.js is a copy; web/build.mjs
 // refreshes it). Works from a list of matches:
 //   { id, started_at, c, q, gm, r, k, d, a, dur, acct,
@@ -319,7 +319,7 @@ window.RiftInsights = (() => {
         icon: icon(o.champ), label: o.champ, r: o.r,
         sub: o.lane === null ? null : `${signed(o.lane)} gold at 10`,
       }));
-      body.replaceChildren(...[rows.length ? wrRows(rows, { min: 3 }) : h("div", { class: "dim ins-empty" }, "Lane opponents show up for Summoner's Rift games played with Riftclip running (positions come from the game)."),
+      body.replaceChildren(...[rows.length ? wrRows(rows, { min: 3 }) : h("div", { class: "dim ins-empty" }, "Lane opponents show up for Summoner's Rift games played with Riftclips running (positions come from the game)."),
         sorted.length > 10 ? h("button", { class: "ghost ins-more", type: "button", onclick: () => { showAll = !showAll; draw(); } }, showAll ? "Show fewer" : `Show all ${sorted.length}`) : null].filter(Boolean));
     };
     draw();
@@ -505,7 +505,7 @@ window.RiftInsights = (() => {
   /** A match's deaths: the map, each death with who and where, and habits.
    *  `o.onWatch(death)` adds a Watch button; `o.myTeam` "ORDER" or "CHAOS". */
   function deathsCard(report, o = {}) {
-    if (!report) return card("Deaths", null, typeof o.pending === "object" && o.pending ? o.pending : h("p", { class: "dim note" }, o.pending || "Appears once Riftclip has read this game's timeline from the League client (it does so by itself after the game, while the client is open)."));
+    if (!report) return card("Deaths", null, typeof o.pending === "object" && o.pending ? o.pending : h("p", { class: "dim note" }, o.pending || "Appears once Riftclips has read this game's timeline from the League client (it does so by itself after the game, while the client is open)."));
     const deaths = report.deaths || [];
     const hb = report.habits || {};
     const counts = DEATH_KINDS.map(([k, label, color]) => [label, color, deaths.filter((d) => d.kind === k).length]).filter((x) => x[2] > 0);

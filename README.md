@@ -1,4 +1,4 @@
-# Riftclip
+# Riftclips
 
 A personal League of Legends companion for Windows, written in Rust: automatic
 match recording with an event timeline and clips, plus an in-game rank viewer
@@ -26,19 +26,19 @@ From the repository (after `git pull` to update):
 powershell -ExecutionPolicy Bypass -File install.ps1
 ```
 
-It quits a running Riftclip (finishing any recording first; it refuses while a game is running),
+It quits a running Riftclips (finishing any recording first; it refuses while a game is running),
 builds everything, copies the programs to `%LOCALAPPDATA%\Programs\Riftclip`, adds a Start menu
-shortcut and starts it. Riftclip then starts by itself when you sign in to Windows (Settings >
+shortcut and starts it. Riftclips then starts by itself when you sign in to Windows (Settings >
 Recording turns this off). A green-triangle icon appears in the system tray (it may be under the ^
 arrow). Matches are recorded automatically; "Open library" in the tray menu opens the library window.
 
-**Updates from inside Riftclip:** it checks for new code a minute after starting and every six
+**Updates from inside Riftclips:** it checks for new code a minute after starting and every six
 hours (with `git fetch` in the repository it was built from, using your own git login). When there is
 some, "Update available" shows in the sidebar; Settings > Updates lists what changed and **Update now**
-opens a PowerShell window that runs `install.ps1 -Pull`: it quits Riftclip (finishing any recording),
+opens a PowerShell window that runs `install.ps1 -Pull`: it quits Riftclips (finishing any recording),
 pulls, builds, installs and starts it again. It refuses while a game is running.
 
-To run a build without installing: quit Riftclip from its tray icon, then `cargo build --release`
+To run a build without installing: quit Riftclips from its tray icon, then `cargo build --release`
 and `target\release\riftclip-app.exe`. Use a full build, not `cargo run -p riftclip-app`: the in-game
 overlay is a separate program, `riftclip-overlay.exe`, that only a full build updates. If it is out
 of date the app says so in its status and in `riftclip.log`, and runs without it.
@@ -113,12 +113,12 @@ it saves `<input>.detect.png` with the matched icons boxed.
 
 ## Champ select
 
-When a champ select starts, Riftclip opens its library window on the **Champ select** page (turn this off in Settings). The page shows:
+When a champ select starts, Riftclips opens its library window on the **Champ select** page (turn this off in Settings). The page shows:
 
 - **Your pick** with links to its **op.gg build** for your role and its **onetricks.gg** page.
 - **Both teams:** champion (dimmed while only hovered), role, Riot ID linked to op.gg, and solo rank. **Your team on op.gg** / **Enemy team on op.gg** open a multisearch.
 - **Enemy picks** each get an **op.gg matchup** link (counters page for your champion against theirs) and an **onetricks matchup** link (your champion's build against theirs, in your role, e.g. `onetricks.gg/champions/builds/Viktor?matchup=Jinx&role=bot`). The enemy in your lane is marked **Lane opponent**.
-- **Hidden names:** when Riot hides players' names (usually allies and enemies in ranked solo/duo), Riftclip shows "Hidden by Riot" and never tries to look them up. Picks still appear.
+- **Hidden names:** when Riot hides players' names (usually allies and enemies in ranked solo/duo), Riftclips shows "Hidden by Riot" and never tries to look them up. Picks still appear.
 
 To check what the League client reports, run `cargo run -p league --example lcu_probe` during a champ select and paste the output.
 
@@ -155,7 +155,7 @@ when it has played or when you respawn.
 
 - **F10** switches it between the corner and a large view (95% of the screen, centred, with a red
   border so the live game shows around it), or with no replay showing, plays the
-  last one again; **F11** closes it. Riftclip reads these keys without taking them, so the game
+  last one again; **F11** closes it. Riftclips reads these keys without taking them, so the game
   still receives them.
 - Length, corner, size, keys and on/off are in Settings > Instant replay.
 - The game must be in **Borderless** mode; nothing can show over exclusive Fullscreen.

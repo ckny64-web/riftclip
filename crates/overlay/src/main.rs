@@ -310,7 +310,7 @@ fn main() -> eframe::Result {
 
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("Riftclip Overlay")
+            .with_title("Riftclips Overlay")
             .with_decorations(false)
             .with_transparent(true)
             .with_always_on_top()
@@ -326,7 +326,7 @@ fn main() -> eframe::Result {
 
     let thread_state = state.clone();
     eframe::run_native(
-        "Riftclip Overlay",
+        "Riftclips Overlay",
         options,
         Box::new(move |cc| {
             let window = platform::Window::from_creation(cc);

@@ -1,6 +1,6 @@
 @font-face { font-family: "Inter"; src: url("fonts/inter-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
 
-/* Riftclip library window. One neutral dark ground in three surface steps,
+/* Riftclips library window. One neutral dark ground in three surface steps,
    one accent for action and selection, green/red only for results and
    gains, gold only for gold. */
 :root {

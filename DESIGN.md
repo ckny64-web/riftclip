@@ -1,5 +1,5 @@
 ---
-name: Riftclip
+name: Riftclips
 description: A quiet, dense, dark desktop library for one player's League of Legends matches and clips.
 colors:
   accent: "#6170f5"
@@ -160,13 +160,13 @@ components:
     padding: "4px"
 ---
 
-# Design System: Riftclip
+# Design System: Riftclips
 
 ## Overview
 
 **Creative North Star: "The Quiet Console"**
 
-Riftclip's library window is the category standard for a dark desktop gaming clip library, played straight and finished carefully. It sits where Medal.tv's clip browsing, Linear's density and precision, the familiar Steam and Discord desktop shell, and Mobalytics-style match data overlap. The chrome is a neutral, cool, near-black console that steps back so the footage and the game facts can lead. Nothing in it is ornamental: surfaces are separated by small tonal steps and 1px hairlines, and color shows up only when it carries meaning.
+The Riftclips library window is the category standard for a dark desktop gaming clip library, played straight and finished carefully. It sits where Medal.tv's clip browsing, Linear's density and precision, the familiar Steam and Discord desktop shell, and Mobalytics-style match data overlap. The chrome is a neutral, cool, near-black console that steps back so the footage and the game facts can lead. Nothing in it is ornamental: surfaces are separated by small tonal steps and 1px hairlines, and color shows up only when it carries meaning.
 
 The window is dense and meant for a 1440p monitor in a dim room. A fixed 240px left rail holds the brand, five navigation items with counts, and the Recent list. The main area shows one match at a time: a header row, a contained 16:9 player, the moment timeline directly under it, and then cards of stats, graphs, players and highlights. Type is a single workhorse sans (Inter) with tabular numerals wherever numbers line up. Controls have 8px corners and panels have 10px corners.
 

@@ -1,7 +1,7 @@
 // No console window in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-//! Riftclip tray app: runs the match runner in the background, shows status
+//! Riftclips tray app: runs the match runner in the background, shows status
 //! in the tray, owns the hotkeys and the overlay process, and opens the
 //! library window on demand. No window (and no webview) exists until asked for.
 
@@ -172,7 +172,7 @@ fn open_library(app: &AppHandle) {
         return;
     }
     let built = WebviewWindowBuilder::new(app, "library", WebviewUrl::App("index.html".into()))
-        .title("Riftclip")
+        .title("Riftclips")
         .inner_size(1280.0, 800.0)
         .min_inner_size(900.0, 600.0)
         // The page draws its own title bar to match the theme; the system
@@ -211,7 +211,7 @@ fn runner_thread(app: AppHandle, base_dir: PathBuf, rx: std::sync::mpsc::Receive
             app.state::<AppState>().status.lock().unwrap().text = text.to_string();
             let _ = status.set_text(text);
             if let Some(tray) = app.tray_by_id("main") {
-                let _ = tray.set_tooltip(Some(format!("Riftclip — {text}")));
+                let _ = tray.set_tooltip(Some(format!("Riftclips — {text}")));
             }
         };
         let runner = match Runner::new(base_dir.clone(), Box::new(GameRecorder)) {
@@ -583,7 +583,7 @@ fn main() {
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&status, &PredefinedMenuItem::separator(app)?, &open, &opgg, &folder, &quit])?;
 
-            let mut tray = TrayIconBuilder::with_id("main").tooltip("Riftclip").menu(&menu).show_menu_on_left_click(true);
+            let mut tray = TrayIconBuilder::with_id("main").tooltip("Riftclips").menu(&menu).show_menu_on_left_click(true);
             if let Some(icon) = app.default_window_icon() {
                 tray = tray.icon(icon.clone());
             }
@@ -658,7 +658,7 @@ fn main() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("error while starting Riftclip");
+        .expect("error while starting Riftclips");
 
     app.run(|_app, event| {
         // Closing the library window must not quit the tray app; only an

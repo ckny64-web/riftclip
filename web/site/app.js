@@ -1,4 +1,4 @@
-// Riftclip online: match history uploaded by the Riftclip app, read from the
+// Riftclips online: match history uploaded by the Riftclips app, read from the
 // user's own Supabase project. Row level security keeps every row to the
 // signed-in user; this page only reads.
 "use strict";
@@ -330,7 +330,7 @@ function drawTop() {
       : null),
     h("div", { class: "tb-title" }, scr.title),
     h("div", { class: "tb-r" }));
-  document.title = stealth ? plainTitle : stack.length > 1 ? `${scr.title} · Riftclip` : "Riftclip";
+  document.title = stealth ? plainTitle : stack.length > 1 ? `${scr.title} · Riftclips` : "Riftclips";
   for (const b of shell.tabbar.querySelectorAll("button")) {
     const on = b.dataset.tab === curTab;
     b.classList.toggle("on", on);
@@ -553,7 +553,7 @@ function showSignIn(message) {
   const askEmail = () => {
     const input = h("input", { type: "email", required: true, value: email, placeholder: "you@example.com", autocomplete: "email", "aria-label": "Email" });
     const send = h("button", { class: "primary", type: "submit" }, "Email me a sign-in link");
-    box.replaceChildren(h("h1", {}, "Your match history"), h("p", {}, "Sign in with the email you use in Riftclip."),
+    box.replaceChildren(h("h1", {}, "Your match history"), h("p", {}, "Sign in with the email you use in Riftclips."),
       h("form", { onsubmit: async (e) => {
         e.preventDefault();
         send.disabled = true; send.textContent = "Sending …"; err.hidden = true;
@@ -590,7 +590,7 @@ function showSignIn(message) {
   };
   // browser and signs in there, not here. So the app asks for the password.
   if (standalone) askPassword(); else askEmail();
-  shell.views.replaceChildren(h("section", { class: "screen signin-screen" }, h("div", { class: "screen-body" }, h("div", { class: "brand" }, h("img", { src: "icon.svg", alt: "", width: 56, height: 56 }), h("span", {}, "Riftclip")), box)));
+  shell.views.replaceChildren(h("section", { class: "screen signin-screen" }, h("div", { class: "screen-body" }, h("div", { class: "brand" }, h("img", { src: "icon.svg", alt: "", width: 56, height: 56 }), h("span", {}, "Riftclips")), box)));
 }
 
 async function signOut() {
@@ -707,7 +707,7 @@ async function buildMatches(scr) {
   const index = await loadIndex();
   if (!index.length) {
     put(scr.body, title, h("div", { class: "card empty" }, h("h2", {}, "No matches online yet"),
-      h("p", {}, "In Riftclip on your PC, open Settings › Online history and sign in with this email. Your library uploads by itself, then every new game shows up here.")));
+      h("p", {}, "In Riftclips on your PC, open Settings › Online history and sign in with this email. Your library uploads by itself, then every new game shows up here.")));
     return;
   }
   const count = index.reduce((n, m) => n.set(queueKey(m), (n.get(queueKey(m)) || 0) + 1), new Map());
@@ -799,7 +799,7 @@ async function buildChampion(scr, name) {
 
 // ================================================================ clips
 //
-// Web copies (720p60) of favorite and recent clips, uploaded by Riftclip on
+// Web copies (720p60) of favorite and recent clips, uploaded by Riftclips on
 // the PC to the private "clips" bucket. Files are reached through links that
 // expire after an hour.
 
@@ -867,7 +867,7 @@ async function buildClips(scr) {
   const [all] = await Promise.all([loadClips(), loadIndex().catch(() => [])]);
   if (!all.length) {
     put(scr.body, title, h("div", { class: "card empty" }, h("h2", {}, "No clips online yet"),
-      h("p", {}, "Riftclip on your PC puts your favorite clips, and every clip from the last few days, online after each upload. Settings › Online history chooses which.")));
+      h("p", {}, "Riftclips on your PC puts your favorite clips, and every clip from the last few days, online after each upload. Settings › Online history chooses which.")));
     return;
   }
   const list = all.filter((c) => clipFilter === "all" || c.favorite);
@@ -875,7 +875,7 @@ async function buildClips(scr) {
     h("button", { type: "button", role: "tab", class: k === clipFilter ? "on" : "", "aria-selected": String(k === clipFilter), onclick: () => { clipFilter = k; setPref("clipFilter", k); buildClips(scr); } }, label)));
   const grid = h("div", { class: "cl-grid" });
   put(scr.body, title, h("div", { class: "sticky-chips" }, chips),
-    list.length ? grid : h("div", { class: "empty" }, "No favorites online. Star a clip in Riftclip to put it here."));
+    list.length ? grid : h("div", { class: "empty" }, "No favorites online. Star a clip in Riftclips to put it here."));
   // Thumbnails in batches as the grid is drawn.
   const BATCHC = 40;
   for (let i = 0; i < list.length; i += BATCHC) {
@@ -890,7 +890,7 @@ async function buildClip(scr, id) {
   await loadIndex().catch(() => []);
   const c = all.find((x) => x.id === id);
   if (!c) {
-    put(scr.body, h("div", { class: "card empty" }, h("h2", {}, "Clip not online"), h("p", {}, "It may have been un-starred, or be older than the days Riftclip keeps online.")));
+    put(scr.body, h("div", { class: "card empty" }, h("h2", {}, "Clip not online"), h("p", {}, "It may have been un-starred, or be older than the days Riftclips keeps online.")));
     return;
   }
   scr.title = c.title || "Clip";
@@ -929,13 +929,13 @@ async function buildInsights(scr) {
   if (!data.facts) put(scr.body, title, h("div", { class: "card sk-card" }), h("div", { class: "card sk-card tall" }));
   const [index, facts] = await Promise.all([loadIndex(), loadFacts()]);
   if (!index.length) {
-    put(scr.body, title, h("div", { class: "card empty" }, h("h2", {}, "No matches online yet"), h("p", {}, "Insights appear once Riftclip on your PC has uploaded your library.")));
+    put(scr.body, title, h("div", { class: "card empty" }, h("h2", {}, "No matches online yet"), h("p", {}, "Insights appear once Riftclips on your PC has uploaded your library.")));
     return;
   }
   const matches = index.map((m) => ({ ...m, f: facts.get(m.id) || null }));
   const box = h("div", { class: "ins-host" });
   put(scr.body, title, box,
-    matches.some((m) => !m.f) ? h("p", { class: "dim note" }, "Some matches have no matchup or teammate details yet. Riftclip on your PC adds them with its next upload.") : null);
+    matches.some((m) => !m.f) ? h("p", { class: "dim note" }, "Some matches have no matchup or teammate details yet. Riftclips on your PC adds them with its next upload.") : null);
   RiftInsights.render(box, matches, { champIcon: champ });
 }
 
@@ -990,7 +990,7 @@ async function buildMe(scr) {
     storageCard(index),
     passwordCard(),
     h("div", { class: "card" }, h("h3", {}, "Online history"),
-      h("p", { class: "dim note" }, `${plural(index.length, "match", "matches")} online. Newest: ${newest ? `${newest.c || "a match"}, ${/^(today|yesterday)$/i.test(dayLabel(newest.started_at)) ? dayLabel(newest.started_at).toLowerCase() : dayLabel(newest.started_at)} at ${timeOfDay(newest.started_at)}` : "none"}. Riftclip on your PC uploads after each game; pull down on any page to refresh.`),
+      h("p", { class: "dim note" }, `${plural(index.length, "match", "matches")} online. Newest: ${newest ? `${newest.c || "a match"}, ${/^(today|yesterday)$/i.test(dayLabel(newest.started_at)) ? dayLabel(newest.started_at).toLowerCase() : dayLabel(newest.started_at)} at ${timeOfDay(newest.started_at)}` : "none"}. Riftclips on your PC uploads after each game; pull down on any page to refresh.`),
       h("div", { class: "actions" },
         h("button", { type: "button", onclick: () => refreshAll() }, icon("refresh"), "Refresh now"),
         h("button", { type: "button", class: "danger", onclick: signOut }, "Sign out"))));
@@ -1009,24 +1009,24 @@ function storageCard(index) {
     put(card,
       h("h3", {}, "Storage", h("span", { class: "r dim num" }, `${size(used)} of 1 GB`)),
       h("div", { class: "st-bar" + (used > QUOTA ? " over" : ""), role: "img", "aria-label": `${size(used)} of 1 GB used` }, fill),
-      used > QUOTA ? h("p", { class: "st-warn" }, `Over the free 1 GB by ${size(used - QUOTA)}. Riftclip on your PC brings it back within its space limit (Settings › Online history) at the next upload.`) : null,
+      used > QUOTA ? h("p", { class: "st-warn" }, `Over the free 1 GB by ${size(used - QUOTA)}. Riftclips on your PC brings it back within its space limit (Settings › Online history) at the next upload.`) : null,
       h("div", { class: "qlist" },
         h("div", {}, h("span", {}, "Matches"), h("span", { class: "num dim" }, index.length.toLocaleString())),
         h("div", {}, h("span", {}, "Clips"), h("span", { class: "num dim" }, `${clips.length} · ${size(used)}`)),
         ...big.map((c) => h("div", {}, h("span", { class: "st-name" }, c.title || "Clip"), h("span", { class: "num dim" }, size(c.bytes || 0))))),
-      h("p", { class: "dim note" }, "Matches take almost no space; the clips' 720p copies use the free 1 GB. To remove clips or everything online, use Storage in Riftclip on your PC."));
+      h("p", { class: "dim note" }, "Matches take almost no space; the clips' 720p copies use the free 1 GB. To remove clips or everything online, use Storage in Riftclips on your PC."));
   }).catch(() => put(card, h("h3", {}, "Storage"), h("div", { class: "dim" }, "Couldn't load your clips.")));
   return card;
 }
 
-/** Riftclip on the PC signs in with email and password; this is where the password is set. */
+/** Riftclips on the PC signs in with email and password; this is where the password is set. */
 function passwordCard() {
   const msg = h("p", { class: "note", role: "status" });
   const pw = h("input", { type: "password", autocomplete: "new-password", placeholder: "New password", "aria-label": "New password", minLength: 8 });
   const again = h("input", { type: "password", autocomplete: "new-password", placeholder: "Same again", "aria-label": "Repeat the new password" });
   const save = h("button", { type: "submit", class: "primary" }, "Set password");
   const say = (text, cls) => { msg.className = "note " + (cls || "dim"); msg.textContent = text; };
-  say("Riftclip on your PC and the home-screen app sign in with your email and this password.");
+  say("Riftclips on your PC and the home-screen app sign in with your email and this password.");
   return h("div", { class: "card" }, h("h3", {}, "App password"), msg,
     h("form", { class: "pwform", onsubmit: async (e) => {
       e.preventDefault();
@@ -1037,7 +1037,7 @@ function passwordCard() {
       save.disabled = false; save.textContent = "Set password";
       if (error) return say(error.message, "down");
       pw.value = again.value = "";
-      say(`Password set. In Riftclip on your PC: Settings › Online history, then sign in with ${sessionEmail} and this password.`, "up");
+      say(`Password set. In Riftclips on your PC: Settings › Online history, then sign in with ${sessionEmail} and this password.`, "up");
     } }, h("input", { type: "email", autocomplete: "username", value: sessionEmail, hidden: true, readOnly: true }), pw, again, save));
 }
 
@@ -1048,7 +1048,7 @@ async function buildMatch(scr, id) {
   if (!data.details.has(id)) put(scr.body, h("div", { class: "card sk-card tall", "aria-busy": "true", "aria-label": "Loading match" }));
   const d = await loadDetails(id);
   if (!d) {
-    put(scr.body, h("div", { class: "card empty" }, h("h2", {}, "Match not found"), h("p", {}, "It may have been deleted in Riftclip.")));
+    put(scr.body, h("div", { class: "card empty" }, h("h2", {}, "Match not found"), h("p", {}, "It may have been deleted in Riftclips.")));
     return;
   }
   const m = d.match, s = d.stats || {}, players = d.players || [], opgg = d.opgg || {};
@@ -1098,10 +1098,10 @@ async function buildMatch(scr, id) {
   put(scr.body, head, timelineCard(d.events || [], clipsHere, m), deathsOnline(d), h("div", { class: "mw-below" }, teamsCard(players, opgg.players || []), goldCard(s, m)));
 }
 
-/** How each death happened, when Riftclip has read the game's timeline. */
+/** How each death happened, when Riftclips has read the game's timeline. */
 function deathsOnline(d) {
   if (!window.RiftInsights || !RiftInsights.deathsCard) return null;
-  return RiftInsights.deathsCard(d.deaths || null, { pending: "Appears once Riftclip on your PC has read this game's timeline from the League client and uploaded it." });
+  return RiftInsights.deathsCard(d.deaths || null, { pending: "Appears once Riftclips on your PC has read this game's timeline from the League client and uploaded it." });
 }
 
 /** Win rate, average K/D/A and most played champions of the last 20 shown. */
@@ -1455,7 +1455,7 @@ function sbAnalysis(players, m, s) {
       h("b", { class: "num" }, f(p).toLocaleString())));
     put(box,
       h("div", { class: "card" }, h("h3", {}, "Team comparison", h("span", { class: "r dim sb-legend" }, h("i", { class: "us" }), label(sides[0]), h("i", { class: "them" }), label(sides[1]))), ...rows,
-        hasBuild ? null : h("p", { class: "dim note" }, "Gold, damage and wards appear once Riftclip has read this game from the League client's match history.")),
+        hasBuild ? null : h("p", { class: "dim note" }, "Gold, damage and wards appear once Riftclips has read this game from the League client's match history.")),
       h("div", { class: "card" }, h("h3", {}, pick[1], h("span", { class: "r dim" }, "per player")), h("div", { class: "sb-pbs" }, ...list)));
   };
   draw();
@@ -1465,7 +1465,7 @@ function sbAnalysis(players, m, s) {
 /** Build: my rune page, summoner spells and final items, with names. */
 function sbBuild(me) {
   const b = me?.build;
-  if (!b) return h("div", { class: "card dim" }, "Items and runes appear once Riftclip has read this game from the League client's match history (it does so by itself when the client is open).");
+  if (!b) return h("div", { class: "card dim" }, "Items and runes appear once Riftclips has read this game from the League client's match history (it does so by itself when the client is open).");
   const perks = b.perks || [];
   const rune = (id, cls) => h("div", { class: "sb-rune " + (cls || "") }, gi("rune", id), giText("rune", id));
   const it = b.items || [];

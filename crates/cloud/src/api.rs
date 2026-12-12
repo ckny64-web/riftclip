@@ -136,7 +136,7 @@ impl Client {
         match check(reply) {
             Ok(body) => session_from(&body, email),
             Err(Error::Server { status: 400, message }) if message.to_lowercase().contains("invalid login") => Err(Error::Config(
-                "Wrong email or password. No password yet? Set one on the Riftclip website: Me > App password.".into(),
+                "Wrong email or password. No password yet? Set one on the Riftclips website: Me > App password.".into(),
             )),
             Err(e) => Err(e),
         }

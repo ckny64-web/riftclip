@@ -354,7 +354,7 @@ fn inside_data_folder(state: &AppState, path: &str) -> Result<std::path::PathBuf
     let target = Path::new(path).canonicalize().map_err(|_| "That file no longer exists.".to_string())?;
     let base = state.base_dir.canonicalize().map_err(|e| e.to_string())?;
     if !target.starts_with(&base) {
-        return Err("That file is outside the Riftclip folder.".into());
+        return Err("That file is outside the Riftclips folder.".into());
     }
     Ok(target)
 }
@@ -880,7 +880,7 @@ pub fn update_check(state: State<AppState>) -> Result<crate::update::UpdateInfo,
     result
 }
 
-/// Pull and install the update in a PowerShell window; Riftclip quits and
+/// Pull and install the update in a PowerShell window; Riftclips quits and
 /// starts again when it is done. Refused while a match is being recorded.
 #[tauri::command]
 pub fn update_install(state: State<AppState>) -> Result<(), String> {

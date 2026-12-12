@@ -64,7 +64,7 @@ pub fn parse(text: &str) -> Result<KeySpec, String> {
                 if spec.vk != 0 {
                     return Err(format!("'{text}' has more than one key"));
                 }
-                spec.vk = key_code(part).ok_or_else(|| format!("'{part}' in '{text}' is not a key Riftclip knows"))?;
+                spec.vk = key_code(part).ok_or_else(|| format!("'{part}' in '{text}' is not a key Riftclips knows"))?;
             }
         }
     }

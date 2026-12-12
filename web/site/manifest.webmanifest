@@ -1,6 +1,6 @@
 {
-  "name": "Riftclip",
-  "short_name": "Riftclip",
+  "name": "Riftclips",
+  "short_name": "Riftclips",
   "description": "Your League of Legends match history.",
   "start_url": "./",
   "scope": "./",

@@ -69,7 +69,7 @@ fn check_protocol(exe: &std::path::Path) -> Result<(), String> {
     use std::io::Read;
     let stale = || {
         format!(
-            "{} is out of date (built from older code than the app). Quit Riftclip and build everything with: cargo build --release",
+            "{} is out of date (built from older code than the app). Quit Riftclips and build everything with: cargo build --release",
             exe.display()
         )
     };

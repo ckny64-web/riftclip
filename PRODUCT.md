@@ -8,7 +8,7 @@ web
 
 ## Users
 
-One League of Legends player (the author), on their own Windows PC. They use Riftclip in two situations:
+One League of Legends player (the author), on their own Windows PC. They use Riftclips in two situations:
 
 - **Between games:** reviewing the match they just played, opening a kill or death on the timeline, saving or starring a clip, checking gold lead and K/D/A against their recent games.
 - **In champ select:** a quick glance at both teams' picks, ranks and op.gg / onetricks.gg links before locking in.
@@ -17,7 +17,7 @@ They also browse a large back catalogue: thousands of matches and tens of thousa
 
 ## Product Purpose
 
-Riftclip replaces Outplayed and the parts of Porofessor the user wants, without ads, Overwolf, or an in-game FPS cost. It records every League match automatically, marks kills, deaths, assists and objectives on the timeline, cuts clips, and shows in-game panels for gold difference and ranks. Success means the user never thinks about recording, and after a game can find any moment of any match in seconds.
+Riftclips replaces Outplayed and the parts of Porofessor the user wants, without ads, Overwolf, or an in-game FPS cost. It records every League match automatically, marks kills, deaths, assists and objectives on the timeline, cuts clips, and shows in-game panels for gold difference and ranks. Success means the user never thinks about recording, and after a game can find any moment of any match in seconds.
 
 ## Positioning
 
@@ -40,7 +40,7 @@ A personal, local-only tool built around one game. It knows League's own data (L
 
 ## Brand Commitments
 
-- The name is Riftclip.
+- The name is Riftclips.
 - The user has said they dislike UI that feels "vibecoded" or AI-styled. Examples: coloured left borders, uppercase tracked labels, glass buttons.
 - Win/loss, gains and losses use green and red.
 - Visual direction (chosen in the redesign round): the category standard for a desktop gaming clip library, played straight and executed at full craft. The craft bar is Medal.tv (clip and video browsing), Linear (density, precision, quiet dark UI), Steam and Discord (familiar gamer desktop shell), and Mobalytics / op.gg (match-history data and win/loss colour).

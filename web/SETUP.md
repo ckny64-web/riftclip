@@ -1,6 +1,6 @@
 # Online match history: setup
 
-Riftclip on your PC uploads a summary of each match to your own Supabase
+Riftclips on your PC uploads a summary of each match to your own Supabase
 project; a small website (hosted on Vercel) shows it on your phone or any
 browser, with your PC off. No video is uploaded.
 
@@ -19,9 +19,9 @@ browser, with your PC off. No video is uploaded.
    are the default.
 4. Leave the email templates as they are (changing them needs your own
    mail server on the free plan). The website signs in with the emailed
-   link; Riftclip on your PC and the home-screen app sign in with a password
+   link; Riftclips on your PC and the home-screen app sign in with a password
    you set on the website (step 3 below).
-5. Sign in once (from the website or Riftclip) so your account exists, then
+5. Sign in once (from the website or Riftclips) so your account exists, then
    Authentication → Sign In / Providers → turn **off** "Allow new users to
    sign up", so nobody else can make an account.
 6. Authentication → URL Configuration: set **Site URL** to your Vercel
@@ -47,16 +47,16 @@ from the Supabase dashboard.
 Every push to `main` redeploys the site by itself. The site only reads; it
 never changes your matches.
 
-## 3. Riftclip
+## 3. Riftclips
 
 1. Open the website **in your phone's or PC's browser**, sign in with the
    emailed link, then go to **Me › App password** and set a password.
-2. Riftclip on your PC: Settings → **Online history** → paste the Project URL
+2. Riftclips on your PC: Settings → **Online history** → paste the Project URL
    and the key → your email and that password → **Sign in**. The URL and key
    are saved with it; the password is not kept (only the sign-in session).
 3. The first upload starts by itself and sends your whole library in batches
    of 50 (a few minutes for a few thousand matches); the card shows how far
-   it is. Afterwards Riftclip uploads by itself after each match, after
+   it is. Afterwards Riftclips uploads by itself after each match, after
    deleting matches, imports and champion fills, and every 15 minutes if
    anything changed. Never during a game.
 4. On your phone: Share → **Add to Home Screen**. The home-screen app keeps
@@ -76,6 +76,6 @@ deleted, is removed online too. The free plan has 1 GB of storage, about 100
 clips of 20 s; the card shows how much is in use. They appear in the
 website's **Clips** tab and on each match's page.
 
-Deleting a match in Riftclip deletes it online too. **Sign out** stops
+Deleting a match in Riftclips deletes it online too. **Sign out** stops
 uploads; what is online stays (delete it in the Supabase Table Editor if
 wanted). Problems are written to `riftclip.log` as `online history: …`.

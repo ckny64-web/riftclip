@@ -45,7 +45,7 @@ pub fn prepare(app: &AppHandle) {
         return;
     }
     let built = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("replay.html".into()))
-        .title("Riftclip Replay")
+        .title("Riftclips Replay")
         .visible(false)
         .focused(false)
         .focusable(false)

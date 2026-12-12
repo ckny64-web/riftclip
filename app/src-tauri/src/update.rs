@@ -1,4 +1,4 @@
-//! Updates: Riftclip is built from a copy of its repository on this PC, so
+//! Updates: Riftclips is built from a copy of its repository on this PC, so
 //! an update is "pull the new code and run install.ps1". The check fetches
 //! from that repository's remote (with the user's own git login, so a private
 //! repository works too) and compares with the commit this build came from.
@@ -57,7 +57,7 @@ fn git(dir: &std::path::Path, args: &[&str]) -> Result<String, String> {
 
 /// Fetch and compare. Errors are plain words for the window.
 pub fn check(now_unix: i64) -> Result<UpdateInfo, String> {
-    let dir = source_dir().ok_or("The Riftclip source folder this was built from was not found, so updates can't be checked here.")?;
+    let dir = source_dir().ok_or("The Riftclips source folder this was built from was not found, so updates can't be checked here.")?;
     if BUILT_COMMIT.is_empty() {
         return Err("This build does not know which version it is (built without git).".into());
     }
@@ -85,9 +85,9 @@ pub fn check(now_unix: i64) -> Result<UpdateInfo, String> {
 }
 
 /// Open a PowerShell window that pulls the new code and runs install.ps1
-/// (which quits Riftclip, builds, installs and starts it again).
+/// (which quits Riftclips, builds, installs and starts it again).
 pub fn install() -> Result<(), String> {
-    let dir = source_dir().ok_or("The Riftclip source folder was not found.")?;
+    let dir = source_dir().ok_or("The Riftclips source folder was not found.")?;
     let script = dir.join("install.ps1");
     #[cfg(windows)]
     {

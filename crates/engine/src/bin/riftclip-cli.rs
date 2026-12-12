@@ -32,7 +32,7 @@ fn main() {
         std::process::exit(1);
     });
 
-    println!("Riftclip is watching for League of Legends. Files go to {}", dir.display());
+    println!("Riftclips is watching for League of Legends. Files go to {}", dir.display());
     if !runner.ffmpeg_available() {
         println!("Warning: ffmpeg was not found. Matches will still be recorded, but not finalized or cut into clips.");
     }

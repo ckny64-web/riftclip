@@ -1,5 +1,5 @@
 "use strict";
-// Riftclip library window. Plain JavaScript, no build step.
+// Riftclips library window. Plain JavaScript, no build step.
 
 const tauri = window.__TAURI__;
 const invoke = (cmd, args) => tauri.core.invoke(cmd, args);
@@ -776,7 +776,7 @@ function showTab(tab) {
 
 // ================================================================ storage
 //
-// What Riftclip keeps on this PC and what it has put online, with ways to
+// What Riftclips keeps on this PC and what it has put online, with ways to
 // free space on either.
 
 /** Sizes as Windows shows them (1 GB = 1024 MB). */
@@ -816,7 +816,7 @@ async function renderStorage() {
   const tile = (label, value, sub, action) => h("div", { class: "st-tile" }, h("span", { class: "dim" }, label), h("b", { class: "num" }, value), h("span", { class: "dim num" }, sub || ""), action || null);
   const rules = [st.keep_recent ? `the ${st.keep_recent} newest` : "", st.retention_days ? `up to ${st.retention_days} days old` : "", st.max_gb ? `at most ${st.max_gb} GB in all` : ""].filter(Boolean);
   const device = h("div", { class: "card st-card" },
-    h("h3", {}, "On this PC", h("span", { class: "r dim num" }, `Riftclip uses ${bytesText(ours)}`)),
+    h("h3", {}, "On this PC", h("span", { class: "r dim num" }, `Riftclips uses ${bytesText(ours)}`)),
     bar,
     h("div", { class: "st-legend" }, h("span", {}, h("i", { class: "rec" }), "Full recordings"), h("span", {}, h("i", { class: "clips" }), "Clips"), h("span", {}, h("i", { class: "misc" }), "Cache and app data"), bar ? h("span", {}, h("i", { class: "other" }), "Other files") : null, legendFree),
     h("div", { class: "st-tiles" },
@@ -868,7 +868,7 @@ async function renderStorage() {
   let online;
   if (!o.signed_in) {
     online = h("div", { class: "card st-card" }, h("h3", {}, "Online"),
-      h("p", { class: "dim st-rule" }, "Nothing is online: Riftclip isn't signed in to an online history. ", h("a", { href: "#", onclick: (e) => { e.preventDefault(); openSettingsSection("Online history"); } }, "Set it up")));
+      h("p", { class: "dim st-rule" }, "Nothing is online: Riftclips isn't signed in to an online history. ", h("a", { href: "#", onclick: (e) => { e.preventDefault(); openSettingsSection("Online history"); } }, "Set it up")));
   } else {
     const pct = Math.min(100, (100 * o.clips_bytes) / o.quota_bytes);
     const reason = (c) => (c.web === 1 ? "Kept online by you" : c.favorite && o.favorites ? "Favorite" : "Recent");
@@ -934,7 +934,7 @@ async function renderStorage() {
 
 // ================================================================ home
 //
-// What you open Riftclip for after a game: the game you just played (its
+// What you open Riftclips for after a game: the game you just played (its
 // moments to rewatch, how it went against your usual), the session so far,
 // your form, and the latest matches.
 
@@ -978,7 +978,7 @@ async function renderHome() {
   if (!ms.length) {
     box.replaceChildren(...[h("div", { class: "page-head" }, h("h1", {}, "Home")), statusLine,
       h("div", { class: "card home-empty" }, h("h2", {}, "Your games will show up here."),
-        h("p", { class: "dim" }, "Riftclip records each League match by itself, marks your kills, deaths and objectives, and makes clips of them. Play a game with Riftclip running in the tray, and it opens here afterwards with the moments to rewatch and how it went."),
+        h("p", { class: "dim" }, "Riftclips records each League match by itself, marks your kills, deaths and objectives, and makes clips of them. Play a game with Riftclips running in the tray, and it opens here afterwards with the moments to rewatch and how it went."),
         h("p", { class: "dim" }, "Have old Outplayed clips? Import them in Settings › Import from Outplayed."))].filter(Boolean));
     return;
   }
@@ -1110,7 +1110,7 @@ for (const b of $("tabs").children) {
   const ti = b.querySelector(".ti");
   if (ti) ti.append(icon(ti.dataset.icon));
 }
-$("logo-mark").append(icon("play"));
+$("logo-mark").append(h("img", { src: "img/icon-small.svg", alt: "" }));
 $("open-settings").querySelector(".ti").append(icon("cog"));
 $("open-settings").addEventListener("click", () => showTab("settings"));
 $("settings-back").querySelector(".ti").append(icon("chevl"));
@@ -1419,7 +1419,7 @@ function renderMatchView() {
   video = null;
   tl = null;
   if (!d) {
-    box.replaceChildren(h("div", { class: "empty" }, state.matches.length ? "Select a match." : "No matches yet. Play a game with Riftclip running and it will show up here."));
+    box.replaceChildren(h("div", { class: "empty" }, state.matches.length ? "Select a match." : "No matches yet. Play a game with Riftclips running and it will show up here."));
     return;
   }
   const m = d.match;
@@ -2323,8 +2323,8 @@ function playersCard() {
 const deathReports = new Map(); // match id -> report (only once there is one)
 const DETAILS_TEXT = {
   reading: ["Reading this game from the League client …", true],
-  waiting: ["Waiting for the League client to list this game. It usually takes a minute or two after the game ends; Riftclip keeps checking.", true],
-  client_closed: ["Open the League client and Riftclip will read this game's timeline by itself.", false],
+  waiting: ["Waiting for the League client to list this game. It usually takes a minute or two after the game ends; Riftclips keeps checking.", true],
+  client_closed: ["Open the League client and Riftclips will read this game's timeline by itself.", false],
   unavailable: ["Not available for this game: the League client doesn't keep a timeline for it (Practice Tool, custom games, or older than its recent history).", false],
 };
 function deathsReview() {
@@ -2417,7 +2417,7 @@ function teamCompareCard() {
   card.append(...[
     h("h3", {}, "Team comparison", h("span", { class: "r legend" }, h("i", { class: "us" }), "Your team", h("i", { class: "them" }), "Enemy team")),
     h("div", { class: "compare" }, h("div", { class: "splits" }, ...splits), h("div", { class: "pbars" }, h("div", { class: "pbars-h dim" }, pick[1]), ...list)),
-    hasBuild ? null : h("p", { class: "dim note" }, "Gold, damage and wards appear once Riftclip has read this game from the League client's match history (it does so by itself while the client is open)."),
+    hasBuild ? null : h("p", { class: "dim note" }, "Gold, damage and wards appear once Riftclips has read this game from the League client's match history (it does so by itself while the client is open)."),
   ].filter(Boolean));
   return card;
 }
@@ -2815,7 +2815,7 @@ function renderChampSelect() {
       h("div", { class: "cs-empty" },
         h("h3", {}, "Not in champ select right now"),
         h("p", { class: "dim" }, "When a champ select starts, this page fills in with both teams' picks, the ranks and op.gg profiles of every player the League client shows, and build and matchup links for your champion against each enemy pick."),
-        h("p", { class: "dim" }, "Riftclip can open on this page automatically when champ select starts (Settings > Champ select).")));
+        h("p", { class: "dim" }, "Riftclips can open on this page automatically when champ select starts (Settings > Champ select).")));
     return;
   }
   wantIcons([...cs.allies, ...cs.enemies].map((s) => s.champion));
@@ -2913,7 +2913,7 @@ function audioCard(s, field, check, card) {
   const micVol = field("Microphone volume", null, vol("s-audio-mic-vol", a.mic_volume ?? 100), true);
   const wholeVol = field("Whole computer volume", null, vol("s-audio-whole-vol", a.system_volume ?? 100), true);
   const micDev = h("select", { id: "s-audio-mic-dev" }, h("option", { value: "" }, "Default microphone (Windows)"));
-  const micDevField = field("Microphone", "The one to record. Riftclip uses the Windows default if this one isn't plugged in.", micDev, true);
+  const micDevField = field("Microphone", "The one to record. Riftclips uses the Windows default if this one isn't plugged in.", micDev, true);
   invoke("list_microphones").then((mics) => {
     const known = (mics || []).some(([id]) => id === a.mic_device);
     micDev.replaceChildren(h("option", { value: "", selected: !a.mic_device }, "Default microphone (Windows)"),
@@ -2953,7 +2953,7 @@ function renderSettings(info) {
   const fps = h("select", { id: "s-fps" }, h("option", { value: 60, selected: s.fps === 60 }, "60 fps"), h("option", { value: 30, selected: s.fps === 30 }, "30 fps"));
   $("settings-form").replaceChildren(h("div", { class: "settings-grid" },
     card("Recording",
-      field("Start Riftclip when I sign in to Windows", "It waits in the tray, so games are recorded without opening it.", check("s-autostart", s.start_with_windows)),
+      field("Start Riftclips when I sign in to Windows", "It waits in the tray, so games are recorded without opening it.", check("s-autostart", s.start_with_windows)),
       field("Record matches automatically", "Starts when the game has loaded and stops when it ends.", check("s-record", s.record_enabled)),
       field("Frame rate", null, fps),
       field("Video quality (Mbps)", "Higher looks better and uses more disk. 20 Mbps is about 9 GB per hour.", num("s-bitrate", s.bitrate_kbps / 1000, 1, 100, 1))),
@@ -2972,7 +2972,7 @@ function renderSettings(info) {
         h("select", { id: "s-font", onchange: (e) => applyHeadingFont(e.target.value) },
           ...HEADING_FONTS.map(([v, l]) => h("option", { value: v, selected: (s.heading_font || "inter") === v }, l))))),
     card("Champ select",
-      field("Open Riftclip on the champ select page when champ select starts", "Shows both teams, ranks and op.gg profiles the client reveals, and build and matchup links.", check("s-cs-open", s.open_on_champ_select))),
+      field("Open Riftclips on the champ select page when champ select starts", "Shows both teams, ranks and op.gg profiles the client reveals, and build and matchup links.", check("s-cs-open", s.open_on_champ_select))),
     card("Automatic clips",
       field("Make clips automatically after each match", null, check("s-auto", a.enabled)),
       field("My kills", "Multikills become one clip.", check("s-kills", a.kills), true),
@@ -3005,7 +3005,7 @@ function renderSettings(info) {
         field("Team total (%)", "Height of the team total.", num("s-sb-total", +(s.overlay.scoreboard.total_y * 100).toFixed(1), 0, 100, 0.1)))),
     card("Import from Outplayed",
       h("p", { class: "dim card-note" }, "Finds every League clip Outplayed saved, on any drive, through Outplayed's own records, and moves them all into one archive folder, one match per game, so you can uninstall Outplayed. Clips imported earlier are moved there too. Other games' clips are left where they are."),
-      field("Archive folder", "Where imported clips are kept, e.g. E:\\RiftclipArchive. Leave empty to keep them in Riftclip's data folder.",
+      field("Archive folder", "Where imported clips are kept, e.g. E:\\RiftclipArchive. Leave empty to keep them in the Riftclips data folder.",
         h("input", { type: "text", id: "s-archive", value: s.archive_dir || "", placeholder: (info.data_folder || "") + "\\clips", style: "width:260px" })),
       field("Also look in", "Optional: a folder with Outplayed clips its records may not know about (Outplayed's usual folder is always searched).", h("input", { type: "text", id: "s-op-folder", placeholder: "e.g. D:\\Old clips", style: "width:260px" })),
       h("div", { class: "import-row" }, h("button", { type: "button", id: "op-scan", onclick: () => outplayedScan().catch(fail) }, "Look for clips"), h("span", { id: "op-summary", class: "dim" })),
@@ -3015,7 +3015,7 @@ function renderSettings(info) {
       field("Recognise champions from video", "For imported matches still without a champion: looks at a few frames of each match's clips and recognises the champion from its ability icons. The first run spends a minute finding where your HUD shows them. Uses the whole processor, so run it when you are not playing.",
         h("button", { type: "button", id: "op-detect", onclick: () => detectChampions().catch(fail) }, "Recognise from video"))),
     card("Online history",
-      h("p", { class: "dim card-note" }, "Uploads your match history (no videos) to your own Supabase project, so the Riftclip website can show it on your phone or any browser while this PC is off. See web/SETUP.md for setting up the project."),
+      h("p", { class: "dim card-note" }, "Uploads your match history (no videos) to your own Supabase project, so the Riftclips website can show it on your phone or any browser while this PC is off. See web/SETUP.md for setting up the project."),
       field("Project URL", "From Supabase: Project Settings > API.", h("input", { type: "text", id: "s-cloud-url", value: s.cloud?.url || "", placeholder: "https://abcd.supabase.co", style: "width:260px" })),
       field("Public key", "The anon or publishable key from Project Settings > API Keys (never the service role or secret key).", h("input", { type: "text", id: "s-cloud-key", value: s.cloud?.anon_key || "", style: "width:260px" })),
       field("Upload new matches automatically", "After each match, and every 15 minutes if anything changed. Never during a game.", check("s-cloud-auto", s.cloud?.auto_upload !== false)),
@@ -3026,7 +3026,7 @@ function renderSettings(info) {
     card("Updates",
       field("Version", info.version ? `${info.version}${info.version_date ? " · " + new Date(info.version_date).toLocaleDateString([], { year: "numeric", month: "short", day: "numeric" }) : ""}` : "Unknown (built without git)",
         h("button", { type: "button", id: "upd-check", disabled: !info.can_update, onclick: () => checkUpdates(true).catch(fail) }, "Check for updates")),
-      h("div", { class: "card-note", id: "upd-result" }, info.can_update ? "" : "Updating from here needs the Riftclip source folder this was built from.")),
+      h("div", { class: "card-note", id: "upd-result" }, info.can_update ? "" : "Updating from here needs the Riftclips source folder this was built from.")),
     card("Storage",
       field("Recordings folder", info.data_folder, h("button", { type: "button", id: "s-folder", onclick: () => invoke("open_data_folder").catch(fail) }, "Open folder")),
       field("Keep full recordings of the last … matches", "Older full recordings are deleted; their clips, moments and players stay. 0 keeps every recording.", num("s-keep", s.keep_recent_recordings, 0, 1000)),
@@ -3131,7 +3131,7 @@ function renderCloud(box, st) {
       cloudRefresh();
     };
     box.replaceChildren(
-      h("div", { class: "card-note" }, "Sign in with your email and the password you set on the Riftclip website (Me > App password). The password is not kept on this PC."),
+      h("div", { class: "card-note" }, "Sign in with your email and the password you set on the Riftclips website (Me > App password). The password is not kept on this PC."),
       h("div", { class: "import-row" },
         h("input", { type: "email", id: "cloud-email", value: cloudEmail, placeholder: "Your email", autocomplete: "username", style: "width:220px" }),
         h("input", { type: "password", id: "cloud-password", placeholder: "Password", autocomplete: "current-password", style: "width:160px",
@@ -3371,7 +3371,7 @@ async function checkUpdates(now) {
 
 async function installUpdate() {
   const go = await confirmBox("Install the update?",
-    "Riftclip closes, the new version is downloaded and built in a PowerShell window (a few minutes; you can watch it), and Riftclip starts again on its own. Recordings and settings are kept.",
+    "Riftclips closes, the new version is downloaded and built in a PowerShell window (a few minutes; you can watch it), and Riftclips starts again on its own. Recordings and settings are kept.",
     "Update now");
   if (!go) return;
   await invoke("update_install");
