@@ -1110,7 +1110,7 @@ for (const b of $("tabs").children) {
   const ti = b.querySelector(".ti");
   if (ti) ti.append(icon(ti.dataset.icon));
 }
-$("logo-mark").append(h("img", { src: "img/icon-small.svg", alt: "" }));
+$("logo-mark").append(h("img", { src: "img/icon-64.png", alt: "" }));
 $("open-settings").querySelector(".ti").append(icon("cog"));
 $("open-settings").addEventListener("click", () => showTab("settings"));
 $("settings-back").querySelector(".ti").append(icon("chevl"));

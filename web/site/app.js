@@ -590,7 +590,7 @@ function showSignIn(message) {
   };
   // browser and signs in there, not here. So the app asks for the password.
   if (standalone) askPassword(); else askEmail();
-  shell.views.replaceChildren(h("section", { class: "screen signin-screen" }, h("div", { class: "screen-body" }, h("div", { class: "brand" }, h("img", { src: "icon.svg", alt: "", width: 56, height: 56 }), h("span", {}, "Riftclips")), box)));
+  shell.views.replaceChildren(h("section", { class: "screen signin-screen" }, h("div", { class: "screen-body" }, h("div", { class: "brand" }, h("img", { src: "icon-256.png", alt: "", width: 56, height: 56 }), h("span", {}, "Riftclips")), box)));
 }
 
 async function signOut() {
