@@ -127,7 +127,7 @@ window.RiftInsights = (() => {
     const tile = (value, label) => h("div", { class: "tile" }, h("b", { class: "num" }, value), h("span", {}, label));
     return h("div", { class: "ins-tiles" },
       tile(r.games.toLocaleString(), "Games"),
-      h("div", { class: "tile" }, h("b", {}, wrText(r)), h("span", { class: "num" }, `${r.w}W ${r.l}L · ${r.n} of ${r.games} results known`)),
+      h("div", { class: "tile" }, h("b", {}, wrText(r)), h("span", { class: "num" }, `${r.w}W ${r.l}L` + (r.n < r.games ? ` · ${r.n} of ${r.games} results known` : ""))),
       tile(r.kda.toFixed(2), "KDA"),
       tile(r.csm === null ? "—" : r.csm.toFixed(1), "CS / min"),
       tile(len === null ? "—" : `${Math.round(len)} min`, "Average game"),

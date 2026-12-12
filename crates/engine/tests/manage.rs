@@ -202,3 +202,31 @@ fn clips_keep_and_shed_source_tracks() {
     assert_eq!(audio_tracks_of(Path::new(&c.path)), 1);
     assert!(set_clip_audio(&lib, &ff, c.id, "game", &v).is_err());
 }
+
+/// A clip or match whose folder is gone (a removed drive, a folder deleted
+/// by hand) is kept by a plain delete, and removed when asked to anyway.
+#[test]
+fn entries_whose_folder_is_gone_can_be_removed_anyway() {
+    let dir = tempfile::tempdir().unwrap();
+    let gone = dir.path().join("unplugged");
+    let lib = Library::open_in_memory().unwrap();
+    let id = lib
+        .insert_match(&NewMatch { started_at: 1, recording_path: Some(gone.join("m.mp4").to_string_lossy().into()), ..Default::default() })
+        .unwrap();
+    let clip = lib
+        .insert_clip(&library::NewClip {
+            match_id: Some(id), start: 0.0, end: 5.0, path: gone.join("c.mp4").to_string_lossy().into(),
+            thumbnail_path: None, title: "c".into(), auto: false, created_at: 1,
+        })
+        .unwrap();
+
+    let err = delete_clip(&lib, clip).unwrap_err();
+    assert!(err.starts_with(engine::manage::FOLDER_GONE), "{err}");
+    assert_eq!(lib.clips(None).unwrap().len(), 1, "kept: the drive may come back");
+    engine::manage::delete_clip_with(&lib, clip, true).unwrap();
+    assert!(lib.clips(None).unwrap().is_empty());
+
+    assert!(delete_match(&lib, id).unwrap_err().starts_with(engine::manage::FOLDER_GONE));
+    engine::manage::delete_match_with(&lib, id, true).unwrap();
+    assert!(lib.get_match(id).is_err());
+}

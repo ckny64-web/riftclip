@@ -43,6 +43,52 @@ pub struct PostReport {
     pub notes: Vec<String>,
 }
 
+/// How long, and how many tries, unfinished after-match work (a clip that
+/// won't cut, a recording that can't be found) is retried before the match
+/// is let go: until then its full recording is kept from cleanup.
+const RETRY_TRIES: u32 = 3;
+const RETRY_SECS: i64 = 86_400;
+const RETRY_KEY: &str = "post_retries";
+
+/// Note one more unfinished try for a match. After enough tries over long
+/// enough, stop retrying: mark it done (so storage limits apply to it again)
+/// and say so. Returns whether it was let go.
+fn retry_or_give_up(lib: &Library, match_id: i64, now_unix: i64, report: &mut PostReport) -> library::Result<bool> {
+    let mut tries: Vec<(i64, i64, u32)> = lib.value(RETRY_KEY)?.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default();
+    let entry = match tries.iter_mut().find(|e| e.0 == match_id) {
+        Some(e) => {
+            e.2 += 1;
+            *e
+        }
+        None => {
+            tries.push((match_id, now_unix, 1));
+            (match_id, now_unix, 1)
+        }
+    };
+    let give_up = entry.2 >= RETRY_TRIES && now_unix - entry.1 >= RETRY_SECS;
+    if give_up {
+        tries.retain(|e| e.0 != match_id);
+        lib.set_post_done(match_id)?;
+        report.warnings.push(format!("stopped retrying after {} tries; its recording follows the storage limits again", entry.2));
+    }
+    lib.set_value(RETRY_KEY, Some(&serde_json::to_string(&tries).unwrap_or_default()))?;
+    Ok(give_up)
+}
+
+/// Mark the after-match work done, forgetting any earlier failed tries.
+fn finished(lib: &Library, match_id: i64) -> library::Result<()> {
+    lib.set_post_done(match_id)?;
+    if let Some(v) = lib.value(RETRY_KEY)? {
+        let mut tries: Vec<(i64, i64, u32)> = serde_json::from_str(&v).unwrap_or_default();
+        let before = tries.len();
+        tries.retain(|e| e.0 != match_id);
+        if tries.len() != before {
+            lib.set_value(RETRY_KEY, Some(&serde_json::to_string(&tries).unwrap_or_default()))?;
+        }
+    }
+    Ok(())
+}
+
 impl PostJob {
     pub fn run(&self, lib: &mut Library, ffmpeg: &Ffmpeg) -> library::Result<PostReport> {
         let mut report = PostReport::default();
@@ -116,10 +162,15 @@ impl PostJob {
             report.recording = Some(recording);
         } else if self.raw_path.is_some() {
             report.warnings.push("the recording file is missing".into());
+            retry_or_give_up(lib, self.match_id, self.now_unix, &mut report)?;
             return Ok(report);
         }
 
-        if report.failed_cuts == 0 { lib.set_post_done(self.match_id)?; }
+        if report.failed_cuts == 0 {
+            finished(lib, self.match_id)?;
+        } else {
+            retry_or_give_up(lib, self.match_id, self.now_unix, &mut report)?;
+        }
 
         // 4. Retention: only the most recent full recordings stay; clips stay.
         report.recordings_deleted = crate::manage::apply_retention(lib, &self.retention, self.now_unix, Some(self.match_id))
@@ -202,9 +253,10 @@ pub fn resume(lib: &mut Library, ffmpeg: &Ffmpeg, match_id: i64, base_dir: &std:
     let Some(mut recording) = m.recording_path.as_deref().map(PathBuf::from).filter(|p| p.is_file()) else {
         if m.recording_path.is_some() {
             report.warnings.push("Recording unavailable. Recovery will retry on next start.".into());
+            retry_or_give_up(lib, match_id, now_unix, &mut report)?;
             return Ok(report);
         }
-        lib.set_post_done(match_id)?;
+        finished(lib, match_id)?;
         return Ok(report);
     };
     let file_name = recording.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -249,7 +301,11 @@ pub fn resume(lib: &mut Library, ffmpeg: &Ffmpeg, match_id: i64, base_dir: &std:
 
     let target = ClipTarget { match_id, recording: &recording, base_dir, stem: &stem };
     cut_auto_clips(lib, ffmpeg, &target, rules, duration, 0.0, now_unix, &mut report)?;
-    if report.failed_cuts == 0 { lib.set_post_done(match_id)?; }
+    if report.failed_cuts == 0 {
+        finished(lib, match_id)?;
+    } else {
+        retry_or_give_up(lib, match_id, now_unix, &mut report)?;
+    }
     report.recording = Some(recording);
     Ok(report)
 }
@@ -279,4 +335,43 @@ pub fn upgrade_posters(lib: &mut Library, ffmpeg: &Ffmpeg) -> library::Result<us
         }
     }
     Ok(done)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use library::NewMatch;
+
+    /// A recording that is gone for good doesn't keep its match unfinished
+    /// (and away from the storage limits) forever.
+    #[test]
+    fn a_match_that_cannot_be_finished_is_let_go_after_a_while() {
+        let mut lib = Library::open_in_memory().unwrap();
+        let id = lib.insert_match(&NewMatch { started_at: 1, recording_path: Some("Z:/gone/match.rec.mp4".into()), ..Default::default() }).unwrap();
+        let ffmpeg = Ffmpeg::new("ffmpeg-not-needed");
+        let rules = AutoClipRules::default();
+        let dir = std::path::Path::new("unused");
+        let day = RETRY_SECS;
+        // Three tries within minutes: still retried.
+        for t in [100, 160, 220] {
+            resume(&mut lib, &ffmpeg, id, dir, &rules, t).unwrap();
+        }
+        assert!(lib.unfinished_matches().unwrap().contains(&id), "kept for a later retry");
+        // A day after the first try: let go.
+        let r = resume(&mut lib, &ffmpeg, id, dir, &rules, 100 + day).unwrap();
+        assert!(!lib.unfinished_matches().unwrap().contains(&id));
+        assert!(r.warnings.iter().any(|w| w.contains("stopped retrying")));
+        assert_eq!(lib.value(RETRY_KEY).unwrap().as_deref(), Some("[]"), "nothing left to track");
+    }
+
+    #[test]
+    fn finishing_forgets_earlier_failed_tries() {
+        let lib = Library::open_in_memory().unwrap();
+        let id = lib.insert_match(&NewMatch { started_at: 1, ..Default::default() }).unwrap();
+        let mut report = PostReport::default();
+        assert!(!retry_or_give_up(&lib, id, 100, &mut report).unwrap());
+        finished(&lib, id).unwrap();
+        assert_eq!(lib.value(RETRY_KEY).unwrap().as_deref(), Some("[]"));
+        assert!(!lib.unfinished_matches().unwrap().contains(&id));
+    }
 }

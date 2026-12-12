@@ -235,26 +235,26 @@ pub fn set_favorite(state: State<AppState>, id: i64, favorite: bool) -> Result<(
 }
 
 #[tauri::command]
-pub fn delete_clip(state: State<AppState>, id: i64) -> Result<(), String> {
-    manage::delete_clip(&lib(&state)?, id)?;
+pub fn delete_clip(state: State<AppState>, id: i64, force: Option<bool>) -> Result<(), String> {
+    manage::delete_clip_with(&lib(&state)?, id, force.unwrap_or(false))?;
     state.cloud.kick();
     Ok(())
 }
 
 #[tauri::command]
-pub fn delete_recording(state: State<AppState>, match_id: i64) -> Result<(), String> {
+pub fn delete_recording(state: State<AppState>, match_id: i64, force: Option<bool>) -> Result<(), String> {
     if state.status.lock().unwrap().match_id == Some(match_id) {
         return Err("This match is still being recorded.".into());
     }
-    manage::delete_recording(&lib(&state)?, match_id)
+    manage::delete_recording_with(&lib(&state)?, match_id, force.unwrap_or(false))
 }
 
 #[tauri::command]
-pub fn delete_match(state: State<AppState>, match_id: i64) -> Result<(), String> {
+pub fn delete_match(state: State<AppState>, match_id: i64, force: Option<bool>) -> Result<(), String> {
     if state.status.lock().unwrap().match_id == Some(match_id) {
         return Err("This match is still being recorded.".into());
     }
-    manage::delete_match(&lib(&state)?, match_id)?;
+    manage::delete_match_with(&lib(&state)?, match_id, force.unwrap_or(false))?;
     state.cloud.kick();
     Ok(())
 }

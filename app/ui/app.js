@@ -83,6 +83,20 @@ function openModal(wide, ...content) {
 let modalLocked = false; // a job is running in the modal: clicking outside does not close it
 $("modal").addEventListener("mousedown", (e) => { if (e.target === $("modal") && !modalLocked) closeModal(); });
 
+/** Delete with `cmd`; when the file's folder can't be reached (a removed
+ *  drive, a folder deleted by hand), offer to remove the library entry
+ *  anyway. Resolves false when that offer is declined. */
+async function deleteEntry(cmd, args, what) {
+  try { await invoke(cmd, args); return true; }
+  catch (e) {
+    const msg = String(e && e.message ? e.message : e);
+    if (!msg.startsWith("Its folder can't be reached")) throw e;
+    if (!(await confirmBox(`Remove the ${what} from the library anyway?`, `${msg} Removing it only takes it out of the library; nothing on that drive is touched.`, "Remove anyway"))) return false;
+    await invoke(cmd, { ...args, force: true });
+    return true;
+  }
+}
+
 function confirmBox(title, text, actionLabel) {
   return new Promise((resolve) => {
     const done = (v) => { closeModal(); resolve(v); };
@@ -1049,7 +1063,7 @@ async function renderHome() {
     ? h("div", { class: "home-moments" }, ...moments.slice(0, 12).map((x) => h("button", { class: "moment", disabled: !covered(x), title: momentTitle(x.at, covered(x)),
         onclick: () => openMatch(last.id, { mode: "watch", event: x.at }) },
         h("span", { class: "badge-wrap" }, eventBadge(x.ev), x.n ? h("b", { class: "mk-n" }, String(x.n)) : null),
-        h("span", { class: "t num" }, clock(x.at.game_time ?? x.at.rec_time)), h("span", {}, x.label))))
+        h("span", { class: "t num" }, clock(x.at.rec_time)), h("span", {}, x.label))))
     : h("p", { class: "dim" }, "No kills or deaths recorded in this game.");
   const clips = details.clips.slice(0, 4);
   const lastCard = h("section", { class: "card home-last" },
@@ -1062,7 +1076,7 @@ async function renderHome() {
         h("button", { onclick: () => openMatch(last.id, { mode: "review" }) }, "Review"))),
     isPractice(last) && real.length ? h("button", { class: "ghost", onclick: () => openMatch(real[0].id) }, "Last non-practice game · " + matchName(real[0])) : null,
     kpis,
-    h("div", { class: "hl-sec" }, h("h3", {}, "Your moments", h("span", { class: "dim" }, moments.length > 12 ? "  First 12 of " + moments.length : "  Game time")), momentRow),
+    h("div", { class: "hl-sec" }, h("h3", {}, "Your moments", h("span", { class: "dim" }, moments.length > 12 ? "  First 12 of " + moments.length : canWatch ? "  Pick one to watch it." : "")), momentRow),
     clips.length ? h("div", { class: "hl-sec" }, h("h3", {}, "Clips from this game"),
       h("div", { class: "cards" }, ...clips.map((c) => clipCard(c, {
         events: details.events, open: () => openMatch(last.id, { mode: "watch", clip: c }), after: () => { state.gridDirty = true; return renderHome(); }, onStar: () => {},
@@ -1247,7 +1261,8 @@ function renderStatus() {
   if (text.startsWith("Idle")) text = text.replace(/^Idle/, "Ready for the next game");
   if (s.since) text += "  ·  " + clock(Date.now() / 1000 - s.since);
   el.title = text;
-  $("status-text").textContent = s.recording ? "Recording" : text.startsWith("Ready") ? "Ready" : /^Finishing/.test(text) ? "Finishing clips" : text;
+  const since = s.since ? "  ·  " + clock(Date.now() / 1000 - s.since) : "";
+  $("status-text").textContent = s.recording ? "Recording" + since : text.startsWith("Ready") ? "Ready" : /^Finishing/.test(text) ? "Finishing clips" : text;
 }
 async function pollStatus() {
   try {
@@ -2311,7 +2326,7 @@ function clipCard(c, o) {
       h("button", { class: "danger", onclick: async () => {
         if (await confirmBox("Delete this clip?", `"${c.title || "Clip"}" and its file will be deleted. This cannot be undone.`, "Delete clip")) {
           try {
-            await invoke("delete_clip", { id: c.id });
+            if (!(await deleteEntry("delete_clip", { id: c.id }, "clip"))) return;
             if (state.activeClip?.id === c.id) { state.clipFile = false; state.activeClip = null; }
             state.gridDirty = true;
             state.clipCounts = await invoke("clip_counts");
@@ -2340,7 +2355,7 @@ function moments(side) {
     const swing = before !== null && after !== null ? after - before : null;
     return h("div", { class: "tx" + (reachable(e) ? " click" : " dim"), title: momentTitle(e, reachable(e)),
       tabIndex: reachable(e) ? 0 : -1, role: "button", "aria-disabled": String(!reachable(e)), onkeydown: activateRow, onclick: reachable(e) ? () => { seekToEvent(e); $("match-view").parentElement.scrollTo({ top: 0, behavior: "smooth" }); } : null },
-      h("span", { class: "t num" }, clock(e.game_time ?? e.rec_time)),
+      h("span", { class: "t num" }, clock(e.rec_time)),
       eventBadge(e),
       h("div", { style: "min-width:0" }, h("div", { class: "nm" }, e.detail), h("div", { class: "sub" }, CATEGORY_NAMES[category(e)])),
       h("span", { class: "lead num " + (lead === null ? "dim" : sideClass(lead)) }, lead === null ? "" : "lead " + signed(lead)),
@@ -2578,7 +2593,7 @@ async function deleteRecording() {
   if (!(await confirmBox("Delete the full recording?", "The match, its moments and its clips stay. You will no longer be able to cut new clips from it.", "Delete recording"))) return;
   try {
     if (video) { video.pause(); video.removeAttribute("src"); video.load(); }
-    await invoke("delete_recording", { matchId: m.id });
+    if (!(await deleteEntry("delete_recording", { matchId: m.id }, "recording"))) { await selectMatch(m.id); return; }
     await selectMatch(m.id);
     state.matches = await invoke("list_matches");
     renderMatchList();
@@ -2590,7 +2605,7 @@ async function deleteMatch() {
   if (!(await confirmBox("Delete this match?", "Its recording and moments will be deleted. Clips you already have are kept in the Clips tab.", "Delete match"))) return;
   try {
     if (video) { video.pause(); video.removeAttribute("src"); video.load(); }
-    await invoke("delete_match", { matchId: m.id });
+    if (!(await deleteEntry("delete_match", { matchId: m.id }, "match"))) return;
     state.selectedId = null;
     state.details = null;
     state.gridDirty = true;
@@ -2607,7 +2622,10 @@ document.addEventListener("keydown", (e) => {
   if (state.tab === "clips" && $("modal").hidden && e.ctrlKey && ["k", "f"].includes(e.key.toLowerCase())) {
     e.preventDefault(); $("clip-search").focus(); $("clip-search").select(); return;
   }
-  if (state.tab !== "matches" || state.matchMode !== "watch" || !video || !$("modal").hidden || e.target.closest?.("button")) return;
+  // A button reached with Tab keeps its own Space/Enter; one just clicked
+  // with the mouse (no focus ring) leaves the player's keys working.
+  const focusedButton = e.target.closest?.("button, [role=button]");
+  if (state.tab !== "matches" || state.matchMode !== "watch" || !video || !$("modal").hidden || (focusedButton && focusedButton.matches(":focus-visible"))) return;
   if (["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement.tagName)) return;
   const k = e.key.toLowerCase();
   if (k === " ") { e.preventDefault(); togglePlay(); }
@@ -2700,7 +2718,7 @@ function historySummary(list) {
       h("div", {},
         h("div", { class: "hs-l" }, `Last ${n} game${n === 1 ? "" : "s"}`),
         h("div", { class: "hs-v num" }, h("span", { class: "up" }, t.w + "W"), " ", h("span", { class: "down" }, t.l + "L")),
-        h("div", { class: "hs-s num" }, pct === null ? "Results unavailable" : `${pct}% · ${decided} of ${n} results known`))),
+        h("div", { class: "hs-s num" }, pct === null ? "Results unavailable" : decided < n ? `${pct}% · ${decided} of ${n} results known` : `${pct}% win rate`))),
     h("div", { class: "hs-block hs-kda" },
       h("div", { class: "hs-l" }, "Average K / D / A"),
       h("div", { class: "hs-v num" }, `${(t.k / n).toFixed(1)} / `, h("span", { class: "down" }, (t.d / n).toFixed(1)), ` / ${(t.a / n).toFixed(1)}`),
@@ -2880,7 +2898,7 @@ async function loadClips() {
         const card = clipCard(c, {
           events: null, champion,
           open: () => { state.gridFocus = card; openClipPlayer(c); },
-          after: loadClips, onStar: gridStar,
+          after: loadClips, onStar: () => gridStar(c),
           sub: [champion, shortDate(c.created_at), "Rec " + clock(c.start)].filter(Boolean).join(" · "),
         });
         more.before(card);
@@ -2893,8 +2911,14 @@ async function loadClips() {
   }
   await addBatch();
 }
-function gridStar() {
-  if (state.clipFilter === "fav") return loadClips();
+/** A star changed in the Clips grid (or its player): under Favorites, an
+ *  un-starred clip leaves the grid where it is, without reloading it. */
+function gridStar(c) {
+  if (state.clipFilter !== "fav" || !c || c.favorite) return;
+  const grid = $("clip-grid");
+  grid.querySelector(`[data-clip="${c.id}"]`)?.remove();
+  state.gridItems?.delete(c.id);
+  if (!grid.querySelector(".cc")) grid.replaceChildren(h("div", { class: "empty", style: "grid-column:1/-1" }, "Star a clip to keep it here."));
 }
 for (const b of $("clip-filter").children) {
   b.addEventListener("click", () => {
@@ -2918,7 +2942,7 @@ function openClipPlayer(c) {
   const v = h("video", { src: fileUrl(c.path), controls: true, autoplay: true });
   openModal(true, v,
     h("div", { style: "display:flex;align-items:center;gap:10px;padding:0 4px" },
-      starButton(c, gridStar, true),
+      starButton(c, () => gridStar(c), true),
       h("div", { style: "flex:1;min-width:0" }, h("div", { style: "font-weight:650" }, c.title || "Clip"), h("div", { class: "sub" }, dateText(c.created_at))),
       c.match_id !== null && state.matches.some((m) => m.id === c.match_id) && h("button", { title: "Watch it on the match's timeline", onclick: async () => { closeModal(); await openInMatch(c); } }, "Open in match"),
       h("button", { onclick: () => invoke("show_in_folder", { path: c.path }).catch(fail) }, "File"),
