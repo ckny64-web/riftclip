@@ -261,13 +261,6 @@ impl Runner {
         let mut replay_started = false;
         let mut live_error: Option<String> = None;
         replay::clean(&self.base_dir, None);
-        // Apply the recording limits once at start, e.g. after they were changed.
-        match crate::manage::apply_retention(self.engine.library(), &self.engine.settings().retention_policy(), now_unix(), None) {
-            Ok(0) => {}
-            Ok(n) => on_update(Update::Info(format!("deleted {n} old full recording(s); their clips are kept"))),
-            Err(e) => on_update(Update::Error(format!("could not delete old recordings: {e}"))),
-        }
-
         // Finish matches whose after-match work was interrupted (the app was
         // closed while it ran), then replace small pictures from older
         // versions. Listed now, before any new match can start.
@@ -295,6 +288,14 @@ impl Runner {
                     }
                     Err(e) => {
                         let _ = tx.send(Internal::Info(format!("could not join split matches: {e}")));
+                    }
+                }
+                // Use the current policy in case it changed during a long recovery.
+                if let Ok(settings) = lib.settings() {
+                    match crate::manage::apply_retention(&lib, &settings.retention_policy(), now_unix(), None) {
+                        Ok(0) => {}
+                        Ok(n) => { let _ = tx.send(Internal::Info(format!("deleted {n} old full recordings after recovery"))); }
+                        Err(e) => { let _ = tx.send(Internal::Info(format!("could not delete old recordings: {e}"))); }
                     }
                 }
                 let _ = crate::post::upgrade_posters(&mut lib, &ffmpeg);

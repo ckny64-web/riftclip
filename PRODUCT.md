@@ -32,7 +32,7 @@ A personal, local-only tool built around one game. It knows League's own data (L
 
 ## Capabilities and Constraints
 
-- **Pages:** Matches (match player with event timeline, stats, players table, gold and performance graphs, highlights), Champ select, Clips, Favorites, Settings. The sidebar holds a Recent list grouped by date, champion or mode, plus a calendar.
+- **Pages** include Home, Matches, Clips, Insights, Storage and Settings. Champ select appears during a draft. Matches opens Watch or Review. Favorites is a filter in Clips. Event times use the game clock while the scrubber uses recording time.
 - **Stack:** plain HTML, CSS and JS with no build step (`index.html`, `app.js`, `style.css`). Fonts are self-hosted in `app/ui/fonts`. Icons are inline SVG.
 - **Content:** game imagery comes from Riot (champion portraits, rank emblems, mastery crests) and from the user's own recordings (thumbnails, posters).
 - **Settings:** the heading font is user-selectable, with 15 options.

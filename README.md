@@ -7,7 +7,7 @@ comes from Riot's local APIs.
 
 ## Status
 
-Personal-use and in daily use on Windows 11: recording (1440p60, game audio only), the library
+Personal-use and in daily use on Windows 11: recording (1440p60, optional separate game, Discord, system and microphone tracks), the library
 window, automatic clips, champ select, the in-game rank and gold overlay and instant death replays
 all work. The in-game overlay and replay need the game in Borderless mode and Smart App Control off.
 
@@ -29,7 +29,7 @@ powershell -ExecutionPolicy Bypass -File install.ps1
 It quits a running Riftclips (finishing any recording first; it refuses while a game is running),
 builds everything, copies the programs to `%LOCALAPPDATA%\Programs\Riftclip`, adds a Start menu
 shortcut and starts it. Riftclips then starts by itself when you sign in to Windows (Settings >
-Recording turns this off). A green-triangle icon appears in the system tray (it may be under the ^
+Recording turns this off). A scissors icon appears in the system tray (it may be under the ^
 arrow). Matches are recorded automatically; "Open library" in the tray menu opens the library window.
 
 **Updates from inside Riftclips:** it checks for new code a minute after starting and every six
@@ -61,14 +61,12 @@ matches played from this version on, in games with opponents.
   markers show, each with its own icon. Your choice is remembered.
 - **Watching clips:** clicking a clip plays it on the full match timeline, with its range highlighted; it stops at the
   clip end. For older matches whose full recording was deleted, the clip plays in the same viewer on its own.
-- **Favorites:** star a clip (☆) in a match, in Clips, or while watching it; the ★ Favorites tab lists them.
-- **Cutting a clip:** press **Clip** on a timeline row, or use **Set start** / **Set end** (keys **I** / **O**) and drag the gold handles, then **Save clip**. Clips are cut on one-second boundaries.
+- **Clips** opens a searchable grid. Filter by champion, match date, involvement or Favorites. Ctrl+K focuses search. Open a clip in its match to see it in Watch, then use the Clips breadcrumb to return.
+- **Online history** can sync match data and copies of clips with their first audio track. Full recordings stay local. Preview upload selection and size in Settings before signing in. Favorites, recent clips and individual Always overrides can each qualify.
+- **Cutting a clip** uses **Make a clip**, **Set start** / **Set end** (keys **I** / **O**), and **Save clip**. Drag the handles to adjust the selection.
 - **Bigger player:** **Larger** (key **L**) hides the side list and panels; **Full screen** (key **F**, or double-click the video) fills the screen. **Esc** returns.
 - **Keys:** Space plays and pauses, Left/Right skip 5 seconds (with Shift: 1 second).
-- **Grouping:** Date, Champion or Mode above the Recent list. Champion and Mode make collapsible
-  sections, biggest first, each with its games, record (where known) and overall KDA ratio.
-- **Calendar:** above the Recent list (the calendar button hides it). Days you played are marked,
-  green or red by more wins or losses; click one to jump to that day's games.
+- **Matches** supports queue, champion and account filters. Jump to a date to load games from that point.
 - **Lane vs par:** for matches played from this version on, your lane gold lead (item gold, you
   against your lane opponent) is plotted against your champion's **par** for your role from
   [Summoner Select](https://summonerselect.com/par): the lane lead at which it wins half its games.

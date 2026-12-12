@@ -294,6 +294,7 @@ fn retention_removes_old_recordings_but_not_the_new_one() {
         .insert_match(&library::NewMatch { started_at: NOW - 30 * 86_400, recording_path: Some(old_file.to_string_lossy().into()), ..Default::default() })
         .unwrap();
     engine.library().set_recording(old, Some(old_file.to_str().unwrap()), 13).unwrap();
+    engine.library().set_post_done(old).unwrap();
 
     engine.tick(true, Some(&game_at(1.0)), NOW);
     fake.clock.set(4.0);
@@ -329,6 +330,7 @@ fn only_the_three_most_recent_recordings_are_kept_and_clips_stay() {
         let lib = engine.library();
         let id = lib.insert_match(&library::NewMatch { started_at: NOW - (10 - i) * 3600, ..Default::default() }).unwrap();
         lib.set_recording(id, Some(rec.to_str().unwrap()), 9).unwrap();
+        lib.set_post_done(id).unwrap();
         lib.insert_clip(&library::NewClip {
             match_id: Some(id), start: 0.0, end: 1.0, path: clip.to_string_lossy().into(), thumbnail_path: None,
             title: "c".into(), auto: true, created_at: 0,

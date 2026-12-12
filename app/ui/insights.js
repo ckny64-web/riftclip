@@ -127,7 +127,7 @@ window.RiftInsights = (() => {
     const tile = (value, label) => h("div", { class: "tile" }, h("b", { class: "num" }, value), h("span", {}, label));
     return h("div", { class: "ins-tiles" },
       tile(r.games.toLocaleString(), "Games"),
-      h("div", { class: "tile" }, h("b", {}, wrText(r)), h("span", { class: "num" }, `${r.w}W ${r.l}L`)),
+      h("div", { class: "tile" }, h("b", {}, wrText(r)), h("span", { class: "num" }, `${r.w}W ${r.l}L · ${r.n} of ${r.games} results known`)),
       tile(r.kda.toFixed(2), "KDA"),
       tile(r.csm === null ? "—" : r.csm.toFixed(1), "CS / min"),
       tile(len === null ? "—" : `${Math.round(len)} min`, "Average game"),
@@ -155,7 +155,7 @@ window.RiftInsights = (() => {
         say(`${Math.round(share * 100)}% of your deaths while laning are ganks or roams${zone && zone[1] ? `, most often ${zone[0]}` : ""}${mid !== null ? `, typically around minute ${mid}` : ""}.`, "down");
       }
       const ov = tlGames.reduce((n, m) => n + (m.f.ov || 0), 0) / tlGames.length;
-      if (ov >= 0.5) say(`You die within 20 seconds of your own kill ${ov.toFixed(1)} times a game: leave sooner after a kill.`, "down");
+      if (ov >= 0.5) say(`You died within 20 seconds of a kill ${ov.toFixed(1)} times per game across ${tlGames.length} games with timelines.`, "down");
     }
     // Tilt: after two losses in a row.
     const after = { loss2: [], other: [] };
@@ -438,12 +438,12 @@ window.RiftInsights = (() => {
       const champs = [...scoped.reduce((n, m) => (m.c ? n.set(m.c, (n.get(m.c) || 0) + 1) : n), new Map())].sort((a, b) => b[1] - a[1]);
 
       filters.replaceChildren(
-        segmented([["all", "All queues"], ...queues.slice(0, 4).map(([q]) => [q, QUEUE_SHORT[q] || q])], state.queue, (v) => { state.queue = v; setPref("queue", v); draw(); }),
+        segmented([["all", "All queues"], ...queues.map(([q]) => [q, QUEUE_SHORT[q] || q])], state.queue, (v) => { state.queue = v; setPref("queue", v); draw(); }),
         h("div", { class: "ins-selects" },
           select("Period", PERIODS, state.period, (v) => { state.period = v; setPref("period", v); draw(); }),
           select("Champion", [["", "All champions"], ...champs.map(([c, n]) => [c, `${c} (${n})`])], state.champ, (v) => { state.champ = v; draw(); }),
           accts.length > 1 ? select("Account", [["", "All accounts"], ...accts.map(([a]) => [a, name(a)])], state.acct, (v) => { state.acct = v; setPref("acct", v); draw(); }) : null,
-          practiceCount ? select("Practice Tool", [["out", `Left out (${practiceCount})`], ["in", "Included"]], state.practice, (v) => {
+          practiceCount ? select("Practice Tool", [["out", `Practice games excluded (${practiceCount})`], ["in", "Practice games included"]], state.practice, (v) => {
             state.practice = v; setPref("practice", v);
             matches = v === "in" ? allMatches : allMatches.filter((m) => !isPractice(m));
             draw();
@@ -457,6 +457,7 @@ window.RiftInsights = (() => {
       const notes = findings(games, scoped, sessions);
       body.replaceChildren(
         overview(games),
+        opts.reviewQueue && games.some((m) => m.f?.ov > 0) ? opts.reviewQueue(games.filter((m) => m.f?.ov > 0)) : null,
         notes.length ? card("What stands out", null, h("ul", { class: "ins-notes" }, ...notes.map((n) => h("li", { class: n.tone ? "tone-" + n.tone : "" }, n.text)))) : null,
         h("div", { class: "ins-grid" },
           trends(games, scoped, o),
@@ -521,7 +522,8 @@ window.RiftInsights = (() => {
         h("span", { class: "dm-n num", style: `background:${color}` }, String(i + 1)),
         h("span", { class: "dm-t num" }, clockOf(d.t)),
         h("span", { class: "dm-what" }, h("b", { title: why }, label), d.by.length ? ` by ${d.by.join(" + ")}` : "", h("span", { class: "dim" }, notes.length ? ` · ${notes.join(" · ")}` : "")),
-        o.onWatch ? h("button", { class: "ghost", type: "button", onclick: () => o.onWatch(d) }, "Watch") : null);
+        o.available && !o.available(d) ? h("span", { class: "dim" }, "Footage unavailable") :
+          o.onWatch ? h("button", { class: "ghost", type: "button", onclick: () => o.onWatch(d) }, "Watch") : null);
     }));
     const tile = (label, value, cls) => h("div", { class: "dm-hb" }, h("b", { class: "num " + (cls || "") }, value), h("span", {}, label));
     const signedN = (n) => (n > 0 ? "+" : n < 0 ? "−" : "±") + Math.abs(n).toLocaleString("en-US");
@@ -665,9 +667,8 @@ window.RiftInsights = (() => {
 .ins-card { container-type: inline-size; }
 @container (min-width: 520px) { .ins-two { grid-template-columns: 1fr 1fr; } }
 @media (min-width: 640px) {
-  .ins-filters { flex-direction: row; align-items: center; justify-content: space-between; }
-  .ins-selects { flex-wrap: nowrap; }
-  .ins-selects select { flex: 0 1 190px; min-width: 150px; }
+  .ins-filters .ins-seg { flex-wrap: wrap; width: fit-content; }
+  .ins-selects select { flex: 0 1 220px; min-width: 150px; }
 }
 @media (min-width: 1100px) { .ins-grid { grid-template-columns: 1fr 1fr; align-items: start; } }
 `;

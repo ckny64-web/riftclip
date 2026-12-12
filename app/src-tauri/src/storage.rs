@@ -65,6 +65,43 @@ pub struct ClipTracks {
 }
 
 #[derive(Serialize)]
+struct Drive {
+    root: String,
+    free: Option<i64>,
+    total: Option<i64>,
+    recordings: i64,
+    clips: i64,
+    other: i64,
+    unavailable: usize,
+}
+
+type Drives = std::collections::BTreeMap<String, Drive>;
+
+fn volume_root(path: &Path) -> String {
+    if !path.is_absolute() { return "Unknown location".into(); }
+    path.ancestors().last().unwrap_or(path).display().to_string().to_uppercase()
+}
+
+fn volume<'a>(drives: &'a mut Drives, path: &Path) -> &'a mut Drive {
+    let root = volume_root(path);
+    drives.entry(root.clone()).or_insert_with(|| {
+        let (free, total) = drive_space(Path::new(&root));
+        Drive { root, free, total, recordings: 0, clips: 0, other: 0, unavailable: 0 }
+    })
+}
+
+fn measure(drives: &mut Drives, path: &str, clip: bool) -> i64 {
+    let drive = volume(drives, Path::new(path));
+    let Ok(meta) = std::fs::metadata(path) else {
+        drive.unavailable += 1;
+        return 0;
+    };
+    let size = meta.len() as i64;
+    if clip { drive.clips += size; } else { drive.recordings += size; }
+    size
+}
+
+#[derive(Serialize)]
 pub struct Storage {
     /// Full recordings, largest first.
     recordings: Vec<RecordingItem>,
@@ -79,9 +116,7 @@ pub struct Storage {
     cache_bytes: i64,
     /// The library database and downloaded game data (icons, names).
     data_bytes: i64,
-    /// Free and total space on the drive holding the recordings.
-    drive_free: Option<i64>,
-    drive_total: Option<i64>,
+    drives: Vec<Drive>,
     /// Kept for the policy in Settings › Storage.
     keep_recent: u32,
     retention_days: u32,
@@ -128,6 +163,12 @@ fn open(state: &AppState) -> Result<Library, String> {
     Library::open(&db_path(&state.base_dir)).map_err(|e| e.to_string())
 }
 
+#[tauri::command(async)]
+pub fn preview_upload(state: State<AppState>, favorites: bool, days: u32, mb: u32) -> Result<(usize, i64, usize, Vec<String>), String> {
+    let opts = cloud::ClipOptions { favorites, recent_days: days, budget_bytes: i64::from(mb) * 1024 * 1024 };
+    cloud::preview_clips(&open(&state)?, opts, now_unix()).map_err(|e| e.to_string())
+}
+
 /// Everything the Storage page shows.
 #[tauri::command(async)]
 pub fn storage_overview(state: State<AppState>) -> Result<Storage, String> {
@@ -137,11 +178,12 @@ pub fn storage_overview(state: State<AppState>) -> Result<Storage, String> {
     let matches = lib.list_matches().map_err(|e| e.to_string())?;
     let champion_of = |id: Option<i64>| id.and_then(|id| matches.iter().find(|m| m.row.id == id)).map(|m| m.row.champion.clone()).unwrap_or_default();
 
+    let mut drives = Drives::new();
     let mut recordings: Vec<RecordingItem> = matches
         .iter()
         .filter_map(|m| {
             let path = m.row.recording_path.as_deref()?;
-            let bytes = file_len(path);
+            let bytes = measure(&mut drives, path, false);
             (bytes > 0).then(|| RecordingItem {
                 match_id: m.row.id,
                 champion: m.row.champion.clone(),
@@ -158,7 +200,7 @@ pub fn storage_overview(state: State<AppState>) -> Result<Storage, String> {
     let recordings_bytes = recordings.iter().map(|r| r.bytes).sum();
 
     let clips = lib.clips(None).map_err(|e| e.to_string())?;
-    let clips_bytes = clips.iter().map(|c| file_len(&c.path) + c.thumbnail_path.as_deref().map_or(0, file_len)).sum();
+    let clips_bytes = clips.iter().map(|c| measure(&mut drives, &c.path, true) + c.thumbnail_path.as_deref().map_or(0, |p| measure(&mut drives, p, true))).sum();
 
     let mut clip_tracks: Vec<ClipTracks> = Vec::new();
     for c in clips.iter().filter(|c| c.audio_tracks.len() > 1) {
@@ -178,7 +220,9 @@ pub fn storage_overview(state: State<AppState>) -> Result<Storage, String> {
     let clips_with_tracks = clips.iter().filter(|c| c.audio_tracks.len() > 1).count();
     let data_bytes = file_len(&db_path(&state.base_dir).to_string_lossy()) + dir_size(&state.base_dir.join("ddragon")) + dir_size(&state.base_dir.join("ranks"));
     let where_recordings = settings.recordings_dir.clone().unwrap_or_else(|| state.base_dir.clone());
-    let (drive_free, drive_total) = drive_space(&where_recordings);
+    volume(&mut drives, &where_recordings);
+    let cache_bytes = dir_size(&state.base_dir.join("web-cache"));
+    volume(&mut drives, &state.base_dir).other += data_bytes + cache_bytes;
 
     let online_ids = lib.cloud_clips().map_err(|e| e.to_string())?;
     let item = |c: &library::ClipRow, bytes: i64| OnlineClip {
@@ -201,10 +245,9 @@ pub fn storage_overview(state: State<AppState>) -> Result<Storage, String> {
         clips_bytes,
         clip_tracks,
         clips_with_tracks,
-        cache_bytes: dir_size(&state.base_dir.join("web-cache")),
+        cache_bytes,
         data_bytes,
-        drive_free,
-        drive_total,
+        drives: drives.into_values().collect(),
         keep_recent: settings.keep_recent_recordings,
         retention_days: settings.retention_days,
         max_gb: settings.max_recordings_gb,
@@ -224,18 +267,42 @@ pub fn storage_overview(state: State<AppState>) -> Result<Storage, String> {
 }
 
 /// Delete these matches' full recordings (their clips and timelines stay).
-/// The match being recorded is skipped. Returns how many were deleted.
+#[derive(Default, Serialize)]
+pub struct Deleted {
+    count: usize,
+    bytes: i64,
+    failed: Vec<String>,
+}
+
 #[tauri::command(async)]
-pub fn delete_recordings(state: State<AppState>, ids: Vec<i64>) -> Result<usize, String> {
+pub fn delete_recordings(state: State<AppState>, ids: Vec<i64>) -> Result<Deleted, String> {
     let lib = open(&state)?;
-    let live = state.status.lock().unwrap().match_id;
-    let mut n = 0;
-    for id in ids.into_iter().filter(|id| Some(*id) != live) {
-        engine::manage::delete_recording(&lib, id)?;
-        n += 1;
+    let mut report = Deleted::default();
+    for id in ids {
+        if Some(id) == state.status.lock().unwrap().match_id {
+            report.failed.push(format!("Match {id} is recording."));
+            continue;
+        }
+        let size = lib.get_match(id).ok().and_then(|m| m.recording_path).map(|p| file_len(&p));
+        match engine::manage::delete_recording(&lib, id) {
+            Ok(()) if size.is_some() => {
+                report.count += 1;
+                report.bytes += size.unwrap_or_default();
+            }
+            Ok(()) => (),
+            Err(e) => report.failed.push(format!("Match {id}: {e}")),
+        }
     }
-    crate::log(&state.base_dir, &format!("storage: {n} full recordings deleted"));
-    Ok(n)
+    crate::log(&state.base_dir, &format!("storage: {} full recordings deleted", report.count));
+    Ok(report)
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn groups_files_by_drive_and_share() {
+    assert_eq!(volume_root(Path::new(r"d:\saved\clip.mp4")), "D:\\");
+    assert_ne!(volume_root(Path::new(r"D:\saved")), volume_root(Path::new(r"C:\games")));
+    assert_ne!(volume_root(Path::new(r"\\server\one\clip")), volume_root(Path::new(r"\\server\two\clip")));
 }
 
 /// Take a source's track out of every clip (`source`: "discord", "mic",

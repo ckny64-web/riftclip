@@ -64,15 +64,21 @@ function toast(message, isError) {
 }
 const fail = (e) => toast(e && e.message ? e.message : e, true);
 
+let returnFocus;
 function closeModal() {
+  $("modal-box").querySelectorAll("video").forEach((v) => { v.pause(); v.removeAttribute("src"); v.load(); });
   $("modal").hidden = true;
   $("modal-box").replaceChildren();
+  if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
+  returnFocus = null;
 }
 function openModal(wide, ...content) {
+  if ($("modal").hidden) returnFocus = document.activeElement;
   const box = $("modal-box");
   box.className = "modal-box" + (wide ? " wide" : "");
   box.replaceChildren(...content);
   $("modal").hidden = false;
+  box.querySelector("input, button")?.focus({ preventScroll: true });
 }
 let modalLocked = false; // a job is running in the modal: clicking outside does not close it
 $("modal").addEventListener("mousedown", (e) => { if (e.target === $("modal") && !modalLocked) closeModal(); });
@@ -733,9 +739,9 @@ const state = {
   sel: null,           // {start, end} selection for a new clip, in match seconds
   editing: false,      // the clip-making bar is open
   clipFilter: "all",
-  clipSearch: "",
   belowTab: loadPref("belowTab", "overview"),
-  allClips: [],
+  clipCounts: [0, 0],
+  gridDirty: true,
   settings: null,
   status: { text: "", match_id: null, recording: false, since: null },
   padBefore: 12,
@@ -748,14 +754,21 @@ let view = "normal";   // "normal", "large" or "full"
 // ================================================================ tabs & status
 
 function showTab(tab) {
+  if (state.tab === "settings" && settingsDirty) {
+    if (tab !== "settings") confirmBox("Discard unsaved settings?", "Your saved settings will stay in use.", "Discard").then((yes) => {
+      if (yes) { settingsDirty = false; showTab(tab); }
+    });
+    return;
+  }
   if (view !== "normal") setView("normal");
   // Settings is a page of its own, without the sidebar; Back returns to where you were.
   if (tab === "settings" && state.tab !== "settings") { state.backTab = state.tab || "matches"; $("view-settings").scrollTop = 0; }
   document.body.classList.toggle("settings-open", tab === "settings");
+  if (state.tab === "clips") state.gridScroll = $("view-clips").scrollTop;
+  if (state.tab === "matches" && tab !== "matches") { navigation++; state.opening = false; }
+  if (tab === "favorites") { state.clipFilter = "fav"; state.gridDirty = true; tab = "clips"; }
   state.tab = tab;
-  if (tab === "favorites") { state.clipFilter = "fav"; tab = "clips"; }
-  // A match's page belongs to Matches: the rail keeps Matches lit there.
-  // A match's page belongs to where it was opened from (Home or Matches): that stays lit.
+  // Keep the originating tab highlighted while watching a match.
   for (const b of $("tabs").children) b.classList.toggle("active", b.dataset.tab === tab || (tab === "matches" && b.dataset.tab === (state.matchFrom || "history")));
   $("tab-champselect").hidden = !champSelect && tab !== "champselect";
   const shown = tab;
@@ -765,8 +778,13 @@ function showTab(tab) {
   if (tab !== "settings" && state.settings) { applyHeadingFont(state.settings.heading_font); applyTheme(state.settings.theme); }
   for (const x of $("clip-filter").children) x.classList.toggle("active", x.dataset.filter === state.clipFilter);
   if (tab !== "matches" && video) video.pause();
-  if (tab === "matches") loadMatches().catch(fail);
-  if (tab === "clips") loadClips().catch(fail);
+  if (tab === "clips") {
+    if (state.gridDirty) loadClips().catch(fail);
+    else {
+      $("view-clips").scrollTop = state.gridScroll || 0;
+      state.gridFocus?.focus({ preventScroll: true });
+    }
+  }
   if (tab === "history") loadMatches().then(renderHistory).catch(fail);
   if (tab === "settings") loadSettings().catch(fail);
   if (tab === "insights") loadInsights().catch(fail);
@@ -798,27 +816,36 @@ function openSettingsSection(name) {
   showTab("settings");
 }
 
-async function renderStorage() {
+let storageVersion = 0;
+async function renderStorage(snapshot) {
+  const version = ++storageVersion;
   const root = $("storage-root");
   let st;
-  try { st = await invoke("storage_overview"); } catch (e) { root.replaceChildren(h("div", { class: "empty" }, String(e))); return; }
+  root.setAttribute("aria-busy", "true");
+  if (!root.childElementCount) root.replaceChildren(h("div", { class: "empty" }, "Checking storage…"));
+  try { st = snapshot || await invoke("storage_overview"); }
+  catch (e) { if (version === storageVersion) root.replaceChildren(h("div", { class: "empty" }, String(e))); return; }
+  finally { if (version === storageVersion) root.removeAttribute("aria-busy"); }
+  if (version !== storageVersion) return;
   const ours = st.recordings_bytes + st.clips_bytes + st.cache_bytes + st.data_bytes;
 
   // ---- on this PC
   const seg = (cls, n, total) => { const el = h("i", { class: cls }); el.style.width = `${Math.max(n > 0 ? 0.4 : 0, (100 * n) / total)}%`; return el; };
-  let bar = null, legendFree = null;
-  if (st.drive_total) {
-    const used = st.drive_total - (st.drive_free || 0);
-    bar = h("div", { class: "st-bar", role: "img", "aria-label": `${bytesText(st.drive_free)} free of ${bytesText(st.drive_total)}` },
-      seg("rec", st.recordings_bytes, st.drive_total), seg("clips", st.clips_bytes, st.drive_total), seg("misc", st.cache_bytes + st.data_bytes, st.drive_total), seg("other", Math.max(0, used - ours), st.drive_total));
-    legendFree = h("span", {}, h("i", { class: "free" }), `Free ${bytesText(st.drive_free)} of ${bytesText(st.drive_total)}`);
-  }
+  const bars = st.drives.map(({ root, recordings, clips, other, total, free, unavailable }) => {
+    const files = recordings + clips + other;
+    const label = total && free != null ? bytesText(free) + " free of " + bytesText(total) : "Capacity unavailable";
+    const missing = unavailable ? " · " + unavailable.toLocaleString() + " files unavailable" : "";
+    return h("section", { class: "drive-summary" },
+      h("div", { class: "st-legend" }, h("b", {}, root), bytesText(files) + " in Riftclips · " + label + missing),
+      total && free != null && files <= total - free ? h("div", { class: "st-bar", role: "img", "aria-label": root + " " + label },
+        seg("rec", recordings, total), seg("clips", clips, total), seg("misc", other, total), seg("other", total - free - files, total)) : null);
+  });
   const tile = (label, value, sub, action) => h("div", { class: "st-tile" }, h("span", { class: "dim" }, label), h("b", { class: "num" }, value), h("span", { class: "dim num" }, sub || ""), action || null);
   const rules = [st.keep_recent ? `the ${st.keep_recent} newest` : "", st.retention_days ? `up to ${st.retention_days} days old` : "", st.max_gb ? `at most ${st.max_gb} GB in all` : ""].filter(Boolean);
   const device = h("div", { class: "card st-card" },
     h("h3", {}, "On this PC", h("span", { class: "r dim num" }, `Riftclips uses ${bytesText(ours)}`)),
-    bar,
-    h("div", { class: "st-legend" }, h("span", {}, h("i", { class: "rec" }), "Full recordings"), h("span", {}, h("i", { class: "clips" }), "Clips"), h("span", {}, h("i", { class: "misc" }), "Cache and app data"), bar ? h("span", {}, h("i", { class: "other" }), "Other files") : null, legendFree),
+    ...bars,
+    h("div", { class: "st-legend" }, h("span", {}, h("i", { class: "rec" }), "Full recordings"), h("span", {}, h("i", { class: "clips" }), "Clips"), h("span", {}, h("i", { class: "misc" }), "Cache and app data"), h("span", {}, h("i", { class: "other" }), "Other files")),
     h("div", { class: "st-tiles" },
       tile("Full recordings", bytesText(st.recordings_bytes), `${st.recordings.length} match${st.recordings.length === 1 ? "" : "es"}`),
       tile("Clips", bytesText(st.clips_bytes), `${st.clips} clip${st.clips === 1 ? "" : "s"}, kept until you delete them`),
@@ -834,16 +861,24 @@ async function renderStorage() {
   const biggest = Math.max(1, ...recs.map((r) => r.bytes));
   const shown = storageAll ? recs : recs.slice(0, 25);
   const selBytes = recs.filter((r) => storageSel.has(r.match_id)).reduce((n, r) => n + r.bytes, 0);
+  async function removeRecordings(ids) {
+    const { count, bytes, failed } = await invoke("delete_recordings", { ids });
+    toast(`Deleted ${count} recording${count === 1 ? "" : "s"} · ${bytesText(bytes)} removed`);
+    if (failed.length) fail(failed.length + " could not be deleted. " + failed.slice(0, 3).join(" "));
+    storageSel.clear();
+    state.matches = await invoke("list_matches");
+    await renderStorage();
+  }
   const delSelected = h("button", { class: "danger", disabled: !storageSel.size, onclick: async () => {
     const ids = [...storageSel];
     if (!(await confirmBox(`Delete ${ids.length} full recording${ids.length === 1 ? "" : "s"}?`, `Frees ${bytesText(selBytes)}. The matches, their timelines and their clips stay; you can no longer cut new clips from them or watch them in full.`, "Delete recordings"))) return;
-    try { const n = await invoke("delete_recordings", { ids }); storageSel.clear(); toast(`Deleted ${n} recording${n === 1 ? "" : "s"}`); state.matches = await invoke("list_matches"); renderStorage(); } catch (e) { fail(e); }
+    await removeRecordings(ids).catch(fail);
   } }, storageSel.size ? `Delete ${storageSel.size} (${bytesText(selBytes)})` : "Delete selected");
   const allBox = h("input", { type: "checkbox", title: "Select all shown", checked: shown.length > 0 && shown.every((r) => r.live || storageSel.has(r.match_id)),
-    onchange: (e) => { for (const r of shown) if (!r.live) (e.target.checked ? storageSel.add(r.match_id) : storageSel.delete(r.match_id)); renderStorage(); } });
+    onchange: (e) => { for (const r of shown) if (!r.live) (e.target.checked ? storageSel.add(r.match_id) : storageSel.delete(r.match_id)); renderStorage(st); } });
   const rows = shown.map((r) => {
     const box = h("input", { type: "checkbox", checked: storageSel.has(r.match_id), disabled: r.live, "aria-label": `Select ${r.champion || "match"}`,
-      onchange: (e) => { e.target.checked ? storageSel.add(r.match_id) : storageSel.delete(r.match_id); renderStorage(); } });
+      onchange: (e) => { e.target.checked ? storageSel.add(r.match_id) : storageSel.delete(r.match_id); renderStorage(st); } });
     const size = h("span", { class: "st-size" }, h("span", { class: "st-mini" }, h("i", { style: `width:${Math.round((100 * r.bytes) / biggest)}%` })), h("b", { class: "num" }, bytesText(r.bytes)));
     return h("div", { class: "st-row" + (storageSel.has(r.match_id) ? " on" : "") },
       box,
@@ -853,7 +888,7 @@ async function renderStorage() {
       size,
       h("button", { class: "ghost", disabled: r.live, onclick: async () => {
         if (!(await confirmBox("Delete this full recording?", `Frees ${bytesText(r.bytes)}. The match, its timeline and its clips stay.`, "Delete recording"))) return;
-        try { await invoke("delete_recordings", { ids: [r.match_id] }); toast("Recording deleted"); renderStorage(); } catch (e) { fail(e); }
+        await removeRecordings([r.match_id]).catch(fail);
       } }, "Delete"));
   });
   wantIcons(shown.map((r) => r.champion));
@@ -861,7 +896,7 @@ async function renderStorage() {
     h("h3", {}, "Full recordings", h("span", { class: "r dim" }, "Largest first")),
     recs.length ? h("div", { class: "st-tools" }, h("label", { class: "st-all" }, allBox, "Select all"), delSelected) : null,
     recs.length ? h("div", { class: "st-list" }, ...rows) : h("div", { class: "empty" }, "No full recordings on this PC."),
-    recs.length > 25 ? h("button", { class: "ghost st-more", onclick: () => { storageAll = !storageAll; renderStorage(); } }, storageAll ? "Show the 25 largest" : `Show all ${recs.length}`) : null);
+    recs.length > 25 ? h("button", { class: "ghost st-more", onclick: () => { storageAll = !storageAll; renderStorage(st); } }, storageAll ? "Show the 25 largest" : `Show all ${recs.length}`) : null);
 
   // ---- online
   const o = st.online;
@@ -1008,12 +1043,13 @@ async function renderHome() {
       ? h("div", { class: "kpi" }, h("div", { class: "l" }, "Gold lead at the end"), h("div", { class: "v num " + sideClass(s.gold_final) }, signed(s.gold_final)), h("div", { class: "d dim" }, s.gold_peak > 0 ? `peak ${signed(s.gold_peak)}` : ""))
       : null) : null;
   const moments = keyMoments(details.events);
-  const canWatch = !!(details.match.recording_path || details.clips.length);
+  const canWatch = last.id !== st.match_id && !!(details.match.recording_path || details.clips.length);
+  const covered = (x) => canWatch && Footage.available(details, x.at.rec_time);
   const momentRow = moments.length
-    ? h("div", { class: "home-moments" }, ...moments.slice(0, 12).map((x) => h("button", { class: "moment", disabled: !canWatch, title: x.ev.detail,
+    ? h("div", { class: "home-moments" }, ...moments.slice(0, 12).map((x) => h("button", { class: "moment", disabled: !covered(x), title: momentTitle(x.at, covered(x)),
         onclick: () => openMatch(last.id, { mode: "watch", event: x.at }) },
         h("span", { class: "badge-wrap" }, eventBadge(x.ev), x.n ? h("b", { class: "mk-n" }, String(x.n)) : null),
-        h("span", { class: "t num" }, clock(x.at.rec_time)), h("span", {}, x.label))))
+        h("span", { class: "t num" }, clock(x.at.game_time ?? x.at.rec_time)), h("span", {}, x.label))))
     : h("p", { class: "dim" }, "No kills or deaths recorded in this game.");
   const clips = details.clips.slice(0, 4);
   const lastCard = h("section", { class: "card home-last" },
@@ -1024,11 +1060,12 @@ async function renderHome() {
       h("div", { class: "hl-btns" },
         h("button", { class: "primary", disabled: !canWatch, onclick: () => openMatch(last.id, { mode: "watch" }) }, icon("play"), "Watch"),
         h("button", { onclick: () => openMatch(last.id, { mode: "review" }) }, "Review"))),
+    isPractice(last) && real.length ? h("button", { class: "ghost", onclick: () => openMatch(real[0].id) }, "Last non-practice game · " + matchName(real[0])) : null,
     kpis,
-    h("div", { class: "hl-sec" }, h("h3", {}, "Your moments", h("span", { class: "dim" }, canWatch ? "  Pick one to watch it." : "")), momentRow),
+    h("div", { class: "hl-sec" }, h("h3", {}, "Your moments", h("span", { class: "dim" }, moments.length > 12 ? "  First 12 of " + moments.length : "  Game time")), momentRow),
     clips.length ? h("div", { class: "hl-sec" }, h("h3", {}, "Clips from this game"),
       h("div", { class: "cards" }, ...clips.map((c) => clipCard(c, {
-        events: details.events, open: () => openMatch(last.id, { mode: "watch", clip: c }), after: () => renderHome(),
+        events: details.events, open: () => openMatch(last.id, { mode: "watch", clip: c }), after: () => { state.gridDirty = true; return renderHome(); }, onStar: () => {},
         sub: clock(c.start), champion: last.champion, active: false })))) : null);
 
   // ---- the session
@@ -1095,6 +1132,51 @@ async function renderHome() {
   else invoke("insight_matches").then((all) => { homeInsights = { count: ms.length, notes: RiftInsights.highlights(all) }; fill(homeInsights.notes); }).catch(() => fill([]));
 }
 
+// Only fetch details when requested, with a bounded number of recent games.
+function reviewQueue(games) {
+  const recent = games.slice(0, 20);
+  const label = h("span", { class: "dim", role: "status" }, "Checking up to " + recent.length + " recent games on request");
+  const button = h("button", { type: "button", onclick: async () => {
+    button.disabled = true;
+    const items = [];
+    let errors = 0;
+    for (const { id } of recent) {
+      if (!button.isConnected || state.tab !== "insights") { button.disabled = false; return; }
+      label.textContent = "Finding available footage…";
+      try {
+        const [details, info] = await Promise.all([invoke("match_details", { id }), invoke("match_deaths", { matchId: id })]);
+        for (const death of info.report?.deaths || []) {
+          if (!death.overstayed) continue;
+          const rec_time = Footage.recordingTime(details.events, death.t);
+          if (id !== state.status.match_id && Footage.available(details, rec_time)) items.push({ id, event: { rec_time, game_time: death.t } });
+        }
+      } catch { errors++; }
+    }
+    button.disabled = false;
+    if (!button.isConnected || state.tab !== "insights") return;
+    label.textContent = items.length + " playable examples in " + recent.length + " games" + (errors ? " · " + errors + " could not be checked" : "");
+    if (!items.length) return;
+    state.reviewItems = items;
+    reviewStep(0);
+  } }, "Review examples");
+  return h("div", { class: "card review-queue" }, h("b", {}, "Deaths within 20 seconds of a kill"), label, button);
+}
+
+function reviewStep(index) {
+  const item = state.reviewItems[index];
+  if (item) openMatch(item.id, { event: item.event, reviewIndex: index });
+}
+
+function reviewControls() {
+  const i = state.reviewIndex;
+  if (i == null) return null;
+  const items = state.reviewItems;
+  return h("div", { class: "review-queue" },
+    h("b", {}, "After a kill · " + (i + 1) + " of " + items.length + " · " + clock(items[i].event.game_time)),
+    h("button", { disabled: i === 0, onclick: () => reviewStep(i - 1) }, "Previous"),
+    h("button", { disabled: i + 1 >= items.length, onclick: () => reviewStep(i + 1) }, "Next example"));
+}
+
 /** The analytics page: the same script as the website, fed from the local library. */
 async function loadInsights() {
   const root = $("insights-root");
@@ -1103,7 +1185,7 @@ async function loadInsights() {
     root.replaceChildren(h("div", { class: "empty" }, "No matches yet. Play a game and its stats show up here."));
     return;
   }
-  RiftInsights.render(root, matches, { champIcon: (name, cls) => { wantIcons([name]); return champIcon(name, cls); } });
+  RiftInsights.render(root, matches, { reviewQueue, champIcon: (name, cls) => { wantIcons([name]); return champIcon(name, cls); } });
 }
 for (const b of $("tabs").children) {
   b.addEventListener("click", () => showTab(b.dataset.tab));
@@ -1151,9 +1233,9 @@ function buildSettingsNav() {
 
 function renderCounts() {
   $("count-matches").textContent = state.matches.length || "";
-  $("count-clips").textContent = state.allClips.length || "";
-  const favs = state.allClips.filter((c) => c.favorite).length;
-  $("count-favorites").textContent = favs || "";
+  const [clips, favs] = state.clipCounts;
+  $("count-clips").textContent = clips ? clips.toLocaleString() : "";
+  $("count-favorites").textContent = favs ? favs.toLocaleString() : "";
 }
 
 function renderStatus() {
@@ -1164,7 +1246,8 @@ function renderStatus() {
   let text = s.text || "";
   if (text.startsWith("Idle")) text = text.replace(/^Idle/, "Ready for the next game");
   if (s.since) text += "  ·  " + clock(Date.now() / 1000 - s.since);
-  $("status-text").textContent = text;
+  el.title = text;
+  $("status-text").textContent = s.recording ? "Recording" : text.startsWith("Ready") ? "Ready" : /^Finishing/.test(text) ? "Finishing clips" : text;
 }
 async function pollStatus() {
   try {
@@ -1182,12 +1265,18 @@ setInterval(renderStatus, 1000);
 
 // ================================================================ match list (sidebar)
 
-async function loadMatches() {
-  const [matches, clips] = await Promise.all([invoke("list_matches"), invoke("list_clips")]);
+async function loadLibrary() {
+  const [matches, counts] = await Promise.all([invoke("list_matches"), invoke("clip_counts")]);
+  if (counts.some((n, i) => n !== state.clipCounts[i])) state.gridDirty = true;
   state.matches = matches;
-  state.allClips = clips;
+  state.clipCounts = counts;
   renderMatchList();
   renderCounts();
+}
+
+async function loadMatches() {
+  await loadLibrary();
+  if (state.tab !== "matches" || state.opening) return;
   if (state.selectedId === null && state.matches.length) {
     await selectMatch(state.matches[0].id);
   } else if (state.selectedId !== null && !state.matches.some((m) => m.id === state.selectedId)) {
@@ -1226,20 +1315,24 @@ function totals(matches) {
 
 /** Called wherever the match list changed: makes sure portraits are on their way. */
 function renderMatchList() {
-  wantIcons(state.matches.map((m) => m.champion));
+  wantIcons(state.matches.slice(0, 30).map((m) => m.champion));
 }
 
+let detailVersion = 0;
 async function loadDetails(id) {
+  const ticket = ++detailVersion;
   const [details, stats, links, par] = await Promise.all([
     invoke("match_details", { id }),
     invoke("match_stats", { matchId: id }).catch(() => null),
     invoke("opgg_links", { matchId: id }).catch(() => null),
     invoke("match_par", { matchId: id }).catch(() => null),
   ]);
+  if (id !== state.selectedId || ticket !== detailVersion) return false;
   state.details = details;
   state.stats = stats;
   state.links = links;
   state.par = par;
+  return true;
 }
 
 async function selectMatch(id) {
@@ -1250,7 +1343,7 @@ async function selectMatch(id) {
   state.ownFile = false;
   state.sel = null;
   state.editing = false;
-  await loadDetails(id);
+  if (!await loadDetails(id)) return;
   renderMatchList();
   renderMatchView();
 }
@@ -1259,7 +1352,7 @@ async function selectMatch(id) {
 async function refreshDetails() {
   if (state.selectedId === null) return;
   const before = state.details;
-  await loadDetails(state.selectedId);
+  if (!await loadDetails(state.selectedId)) return;
   if (state.activeClip) {
     state.activeClip = state.details.clips.find((c) => c.id === state.activeClip.id) || null;
     if (!state.activeClip) state.clipFile = false;
@@ -1311,17 +1404,18 @@ function clipsInOrder() { return [...state.details.clips].sort((a, b) => a.start
 /** The clip that shows match time `t`, preferring the one playing now. */
 function clipAt(t) {
   const a = state.activeClip;
-  if (a && t >= a.start - 0.5 && t <= a.end) return a;
-  return clipsInOrder().find((c) => t >= c.start - 0.5 && t <= c.end) || null;
+  if (a && Footage.covers(a, t)) return a;
+  return clipsInOrder().find((c) => Footage.covers(c, t)) || null;
 }
 
 /** Can match time `t` be shown? Always with the full recording; only inside a clip without it. */
-function playable(t) { return !!video && (!state.clipFile || !!clipAt(t)); }
+function playable(t) { return !!video && Footage.available(state.details, t); }
 
 function seek(t, play, clip) {
+  play = play && state.tab === "matches" && state.matchMode === "watch";
   if (!video) return;
   if (state.clipFile) {
-    const c = clip || clipAt(t) || clipsInOrder().find((x) => x.start > t);
+    const c = clip || clipAt(t);
     if (!c) return;
     const at = Math.max(t, c.start);
     if (state.activeClip && state.activeClip.id === c.id) {
@@ -1339,7 +1433,7 @@ function seek(t, play, clip) {
 
 /** Jump to a few seconds before a moment (without the full recording, not before its clip starts). */
 function seekToEvent(e) {
-  if (!playable(e.rec_time)) return;
+  if (!playable(e.rec_time)) return toast("Footage unavailable at this moment.");
   goTo(e.rec_time, 5);
 }
 
@@ -1358,18 +1452,26 @@ function goTo(t, lead = 0) {
     else playClip(c, { at: Math.max(at, c.start), playing: true });
     return;
   }
-  if (!state.details.match.recording_path) { seek(at, true); return; }
+  if (!state.details.match.recording_path) return toast("Footage unavailable at this moment.");
   leaveClipTo(at);
 }
 
-/** Back to the full recording (from a clip, or a clip's own file), at `t`. */
+/** A previous source can finish loading after another clip has been selected. */
+function whenReady(callback) {
+  const player = video;
+  const src = player.src;
+  player.addEventListener("loadedmetadata", () => {
+    if (video === player && player.src === src) callback();
+  }, { once: true });
+}
+
 function leaveClipTo(t) {
   if (state.ownFile) {
     state.ownFile = false;
     state.clipFile = false;
     state.activeClip = null;
     video.src = fileUrl(state.details.match.recording_path);
-    video.addEventListener("loadedmetadata", function go() { video.removeEventListener("loadedmetadata", go); seek(t, true); updatePlayhead(); });
+    whenReady(() => { seek(t, true); updatePlayhead(); });
   } else {
     state.activeClip = null;
     seek(t, true);
@@ -1384,10 +1486,9 @@ function loadClipFile(c, at, play) {
   state.activeClip = c;
   const wasPlaying = !video.paused;
   video.src = fileUrl(c.path);
-  video.addEventListener("loadedmetadata", function go() {
-    video.removeEventListener("loadedmetadata", go);
+  whenReady(() => {
     video.currentTime = clamp(at - clipBase(), 0, Math.max(0, video.duration - 0.05));
-    if (play || wasPlaying) video.play().catch(() => {});
+    if ((play || wasPlaying) && state.tab === "matches" && state.matchMode === "watch") video.play().catch(() => {});
     updatePlayhead();
   });
   renderClipBanner();
@@ -1414,8 +1515,10 @@ function myPlayer() {
 }
 
 function renderMatchView() {
+  state.watchObserver?.disconnect();
   const box = $("match-view");
   const d = state.details;
+  video?.pause();
   video = null;
   tl = null;
   if (!d) {
@@ -1427,7 +1530,8 @@ function renderMatchView() {
 
   const player = h("div", { class: "player", id: "player" });
   const hero = h("div", { class: "hero", id: "hero" }, player, h("div", { id: "clip-banner" }));
-  const from = state.matchFrom === "home" ? ["home", "Home"] : ["history", "Matches"];
+  const origins = { clips: "Clips", home: "Home", insights: "Insights", storage: "Storage" };
+  const from = origins[state.matchFrom] ? [state.matchFrom, origins[state.matchFrom]] : ["history", "Matches"];
   const at = state.matches.findIndex((x) => x.id === m.id);
   const older = state.matches[at + 1], newer = at > 0 ? state.matches[at - 1] : null;
   const step = (target, label, ic, after) => h("button", { class: "ghost crumb", disabled: !target, title: target ? `${matchName(target)} · ${shortDate(target.started_at)}` : "",
@@ -1441,7 +1545,7 @@ function renderMatchView() {
   const watchMain = h("div", { class: "watch-main" }, hero);
   const side = h("aside", { class: "side", id: "side" });
   const watch = h("div", { class: "watch", id: "watch" }, watchMain, side);
-  const parts = [crumbs, h("header", { class: "mhead hero-info", id: "hero-info" }), modeTabs, watch];
+  const parts = [crumbs, reviewControls(), h("header", { class: "mhead hero-info", id: "hero-info" }), modeTabs, watch];
 
   setGround(m.thumbnail_path);
   const firstClip = !m.recording_path && !live ? d.clips[0] : null;
@@ -1454,16 +1558,15 @@ function renderMatchView() {
     if (m.thumbnail_path) video.poster = fileUrl(m.thumbnail_path);
     video.addEventListener("click", togglePlay);
     video.addEventListener("dblclick", () => setView(view === "full" ? "normal" : "full"));
-    video.addEventListener("timeupdate", () => { updatePlayhead(); stopAtClipEnd(); });
-    video.addEventListener("loadedmetadata", () => {
+    video.addEventListener("timeupdate", (e) => { if (e.target === video) { updatePlayhead(); stopAtClipEnd(); } });
+    video.addEventListener("loadedmetadata", (e) => {
+      if (video !== e.target) return;
       renderTimeline();
       updatePlayhead();
-      // Opened at a moment (from Home): go there.
-      if (state.pendingSeek) { const e = state.pendingSeek; state.pendingSeek = null; seekToEvent(e); }
     });
-    video.addEventListener("play", updatePlaying);
-    video.addEventListener("ended", playNextClip);
-    video.addEventListener("pause", updatePlaying);
+    video.addEventListener("play", (e) => { if (e.target === video) updatePlaying(); });
+    video.addEventListener("ended", (e) => { if (e.target === video && state.tab === 'matches' && state.matchMode === 'watch') playNextClip(); });
+    video.addEventListener("pause", (e) => { if (e.target === video) updatePlaying(); });
     video.addEventListener("error", (e) => {
       // Emptied on purpose (audio sync lets go of the file): not a problem.
       if (e.target.dataset.released || !e.target.getAttribute("src")) return;
@@ -1483,7 +1586,8 @@ function renderMatchView() {
   box.parentElement.scrollTop = 0;
   applyMatchMode();
   // The moments list beside the player is as tall as the player and its controls.
-  new ResizeObserver(() => { side.style.maxHeight = watchMain.offsetHeight + "px"; }).observe(watchMain);
+  state.watchObserver = new ResizeObserver(() => { side.style.maxHeight = watchMain.offsetHeight + "px"; });
+  state.watchObserver.observe(watchMain);
   renderHeroInfo();
   if (video) {
     renderTransport();
@@ -1522,8 +1626,8 @@ function renderHeroInfo() {
       s && s.cs_per_min !== null && s.cs_per_min !== undefined && stat(s.cs_per_min.toFixed(1), "CS / min"),
       gold !== null && stat(signed(gold), "Gold lead", sideClass(gold))),
     h("div", { class: "hbtns" },
-      video && h("button", { class: "primary", id: "hero-play", onclick: () => { clearClipIfFull(); video.play().catch(() => {}); } }, icon("play"), state.clipFile ? "Play clips" : "Play match"),
-      video && !state.clipFile && h("button", { id: "make-clip", onclick: startEditing }, icon("scissors"), "Make a clip"),
+      video && h("button", { class: "primary", id: "hero-play", onclick: () => { setMatchMode("watch"); clearClipIfFull(); video.play().catch(() => {}); } }, icon("play"), state.clipFile ? "Play clips" : "Play match"),
+      video && !state.clipFile && h("button", { id: "make-clip", onclick: () => { setMatchMode("watch"); startEditing(); } }, icon("scissors"), "Make a clip"),
       matchMenu(m, d, live)));
 }
 
@@ -1930,7 +2034,7 @@ function playClip(clip, resume) {
     if (wasOwn || !video.getAttribute("src")) {
       // Back to the full recording: seek once it has loaded.
       video.src = fileUrl(state.details.match.recording_path);
-      video.addEventListener("loadedmetadata", function go() { video.removeEventListener("loadedmetadata", go); seek(at, play); });
+      whenReady(() => seek(at, play));
     } else {
       seek(at, play);
     }
@@ -1949,7 +2053,7 @@ function clearClip() {
     state.ownFile = false;
     state.clipFile = false;
     video.src = fileUrl(state.details.match.recording_path);
-    video.addEventListener("loadedmetadata", function go() { video.removeEventListener("loadedmetadata", go); video.currentTime = at; updatePlayhead(); });
+    whenReady(() => { video.currentTime = at; updatePlayhead(); });
   }
   state.activeClip = null;
   renderClipBanner();
@@ -1979,8 +2083,8 @@ function renderClipBanner() {
 }
 
 function starButton(c, after, inline) {
-  return h("button", { class: "star" + (inline ? " inline" : "") + (c.favorite ? " on" : ""), title: c.favorite ? "Remove from favorites" : "Add to favorites",
-    onclick: (ev) => { ev.stopPropagation(); toggleFavorite(c, after); } }, icon("star"));
+  return h("button", { "data-star": c.id, "aria-pressed": String(c.favorite), class: "star" + (inline ? " inline" : "") + (c.favorite ? " on" : ""), title: c.favorite ? "Remove from favorites" : "Add to favorites",
+    onclick: async (ev) => { ev.stopPropagation(); const btn = ev.currentTarget; btn.disabled = true; try { await toggleFavorite(c, after); } finally { btn.disabled = false; } } }, icon("star"));
 }
 
 async function toggleFavorite(c, after) {
@@ -1988,10 +2092,18 @@ async function toggleFavorite(c, after) {
     await invoke("set_favorite", { id: c.id, favorite: !c.favorite });
     c.favorite = !c.favorite;
     if (state.activeClip && state.activeClip.id === c.id) state.activeClip.favorite = c.favorite;
-    const shared = state.allClips.find((x) => x.id === c.id);
+    state.clipCounts[1] += c.favorite ? 1 : -1;
+    const shared = state.gridItems?.get(c.id);
     if (shared) shared.favorite = c.favorite;
+    if (state.clipFilter === "fav") state.gridDirty = true;
+    for (const btn of document.querySelectorAll(`[data-star="${c.id}"]`)) {
+      btn.classList.toggle("on", c.favorite);
+      btn.title = c.favorite ? "Remove from favorites" : "Add to favorites";
+      btn.setAttribute("aria-pressed", String(c.favorite));
+    }
     renderCounts();
-    await after();
+    if (after === refreshAfterClipChange) renderTimeline();
+    else await after();
   } catch (e) { fail(e); }
 }
 
@@ -2133,8 +2245,10 @@ function goldChart() {
   box.addEventListener("click", (e) => {
     if (!video) return;
     const r = box.getBoundingClientRect();
-    clearClipIfFull();
-    seek(clamp((e.clientX - r.left) / r.width, 0, 1) * len, true);
+    const t = clamp((e.clientX - r.left) / r.width, 0, 1) * len;
+    if (!playable(t)) return toast("Footage unavailable at this moment.");
+    setMatchMode("watch");
+    goTo(t);
   });
   box.addEventListener("mousemove", (e) => {
     const r = box.getBoundingClientRect();
@@ -2165,17 +2279,24 @@ function highlights() {
 }
 
 /** A clip card for Highlights, Clips and Favorites. */
+function activateRow(e) {
+  if (e.target !== e.currentTarget || !["Enter", " "].includes(e.key)) return;
+  e.preventDefault();
+  e.stopPropagation();
+  e.currentTarget.click();
+}
+
 function clipCard(c, o) {
   const ev = clipEvent(c, o.events);
   const th = h("div", { class: "th" },
     ev ? h("span", { class: "ty" }, eventBadge(ev)) : null,
-    starButton(c, o.after),
+    starButton(c, o.onStar || o.after),
     c.auto && h("span", { class: "auto" }, "auto"),
     audioPresets(c.audio_tracks).length ? h("span", { class: "sounds", title: `Carries ${trackSources(c.audio_tracks).length} sounds: change them with Sound` }, icon("sound"), String(trackSources(c.audio_tracks).length)) : null,
-    h("span", { class: "len num" }, Math.round(c.end - c.start) + " s"));
+    h("span", { class: "len num" }, clock(c.end - c.start)));
   if (c.thumbnail_path) th.style.backgroundImage = `url("${fileUrl(c.thumbnail_path)}")`;
   else { th.classList.add("empty"); const ch = o.champion; if (ch) th.prepend(champIcon(ch, "ph")); }
-  return h("div", { class: "cc" + (o.active ? " on" : ""), "data-clip": c.id, onclick: o.open },
+  return h("div", { class: "cc" + (o.active ? " on" : ""), "data-clip": c.id, onclick: o.open, tabIndex: 0, onkeydown: activateRow, "aria-label": "Play " + (c.title || "clip") },
     th,
     h("div", { class: "m" }, h("div", { class: "nm" }, c.title || "Clip"), h("div", { class: "d num" }, o.sub)),
     popMenu([
@@ -2190,13 +2311,21 @@ function clipCard(c, o) {
       h("button", { class: "danger", onclick: async () => {
         if (await confirmBox("Delete this clip?", `"${c.title || "Clip"}" and its file will be deleted. This cannot be undone.`, "Delete clip")) {
           try {
-            if (state.activeClip && state.activeClip.id === c.id) { state.clipFile = false; state.activeClip = null; }
             await invoke("delete_clip", { id: c.id });
+            if (state.activeClip?.id === c.id) { state.clipFile = false; state.activeClip = null; }
+            state.gridDirty = true;
+            state.clipCounts = await invoke("clip_counts");
+            renderCounts();
             await o.after();
           } catch (e) { fail(e); }
         }
       } }, "Delete …"),
     ].filter(Boolean), { title: "Clip actions", wrapClass: "acts", menuClass: "clip-menu" }));
+}
+
+function momentTitle(e, available) {
+  const game = e.game_time == null ? "" : "Game " + clock(e.game_time) + " · ";
+  return (available ? "" : "Footage unavailable · ") + game + "Recording " + clock(e.rec_time) + " · " + e.detail;
 }
 
 function moments(side) {
@@ -2209,8 +2338,9 @@ function moments(side) {
     const lead = hasGold ? leadAt(e.rec_time) : null;
     const before = hasGold ? leadAt(e.rec_time - 5) : null, after = hasGold ? leadAt(e.rec_time + 15) : null;
     const swing = before !== null && after !== null ? after - before : null;
-    return h("div", { class: "tx" + (reachable(e) ? " click" : " dim"), onclick: reachable(e) ? () => { seekToEvent(e); $("match-view").parentElement.scrollTo({ top: 0, behavior: "smooth" }); } : null },
-      h("span", { class: "t num" }, clock(e.rec_time)),
+    return h("div", { class: "tx" + (reachable(e) ? " click" : " dim"), title: momentTitle(e, reachable(e)),
+      tabIndex: reachable(e) ? 0 : -1, role: "button", "aria-disabled": String(!reachable(e)), onkeydown: activateRow, onclick: reachable(e) ? () => { seekToEvent(e); $("match-view").parentElement.scrollTo({ top: 0, behavior: "smooth" }); } : null },
+      h("span", { class: "t num" }, clock(e.game_time ?? e.rec_time)),
       eventBadge(e),
       h("div", { style: "min-width:0" }, h("div", { class: "nm" }, e.detail), h("div", { class: "sub" }, CATEGORY_NAMES[category(e)])),
       h("span", { class: "lead num " + (lead === null ? "dim" : sideClass(lead)) }, lead === null ? "" : "lead " + signed(lead)),
@@ -2312,9 +2442,9 @@ function playersCard() {
     h("h3", {}, "Players", h("span", { class: "r", style: "display:flex;gap:4px" },
       team(state.links && state.links.allies, "Your team on op.gg"),
       team(state.links && state.links.enemies, "Enemy team on op.gg"))),
-    h("table", { class: "players" },
+    h("div", { class: "table-scroll", tabIndex: 0, "aria-label": "Player statistics" }, h("table", { class: "players" },
       h("tr", {}, h("th", {}, "Champion"), h("th", {}, "Player"), h("th", {}, "Rank"), h("th", {}, "Mastery"), h("th", { style: "text-align:right" }, "K/D/A"), anyBuild ? h("th", { style: "text-align:right" }, "Damage") : null, h("th", { style: "text-align:right" }, "CS", h("span", { class: "dim cspm" }, "/min")), anyBuild ? h("th", {}, "Items") : null),
-      ...rows));
+      ...rows)));
 }
 
 /** How each death happened (from the game's timeline), loaded on demand.
@@ -2333,16 +2463,15 @@ function deathsReview() {
   const id = d.match.id;
   const holder = h("div", { id: "deaths-card" });
   const draw = (report) => {
-    const myDeaths = d.events.filter((e) => e.type === "champion_kill" && e.involvement === "victim");
-    // The timeline counts game time; the player plays recording time.
-    const toRec = (t) => {
-      const near = [...myDeaths, ...d.events].filter((e) => e.game_time !== null && e.game_time !== undefined)
-        .sort((a, b) => Math.abs(a.game_time - t) - Math.abs(b.game_time - t))[0];
-      return near ? t + (near.rec_time - near.game_time) : t;
-    };
-    const canWatch = !!video;
+    const toRec = (t) => Footage.recordingTime(d.events, t);
     holder.replaceChildren(RiftInsights.deathsCard(report, {
-      onWatch: canWatch ? (death) => { setMatchMode("watch"); goTo(toRec(death.t), 6); } : null,
+      available: (death) => !!video && Footage.available(d, toRec(death.t)),
+      onWatch: (death) => {
+        const t = toRec(death.t);
+        if (!playable(t)) return toast("Footage unavailable at this moment.");
+        setMatchMode("watch");
+        goTo(t, 6);
+      },
     }));
   };
   const drawPending = (info) => {
@@ -2440,11 +2569,8 @@ function buildCard() {
 
 async function refreshAfterClipChange() {
   await refreshDetails();
-  const [matches, clips] = await Promise.all([invoke("list_matches"), invoke("list_clips")]);
-  state.matches = matches;
-  state.allClips = clips;
-  renderMatchList();
-  renderCounts();
+  state.gridDirty = true;
+  await loadLibrary();
 }
 
 async function deleteRecording() {
@@ -2456,7 +2582,7 @@ async function deleteRecording() {
     await selectMatch(m.id);
     state.matches = await invoke("list_matches");
     renderMatchList();
-  } catch (e) { fail(e); }
+  } catch (e) { fail(e); if (state.selectedId === m.id) await selectMatch(m.id).catch(fail); }
 }
 
 async function deleteMatch() {
@@ -2467,8 +2593,9 @@ async function deleteMatch() {
     await invoke("delete_match", { matchId: m.id });
     state.selectedId = null;
     state.details = null;
-    await loadMatches();
-  } catch (e) { fail(e); }
+    state.gridDirty = true;
+    showTab("history");
+  } catch (e) { fail(e); if (state.selectedId === m.id) await selectMatch(m.id).catch(fail); }
 }
 
 // ================================================================ keyboard
@@ -2477,7 +2604,10 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !$("modal").hidden) { if (!modalLocked) closeModal(); return; }
   if (e.key === "Escape" && state.tab === "settings") { closeSettings(); return; }
   if (e.key === "Escape" && view !== "normal") { setView("normal"); return; }
-  if (state.tab !== "matches" || !video || !$("modal").hidden) return;
+  if (state.tab === "clips" && $("modal").hidden && e.ctrlKey && ["k", "f"].includes(e.key.toLowerCase())) {
+    e.preventDefault(); $("clip-search").focus(); $("clip-search").select(); return;
+  }
+  if (state.tab !== "matches" || state.matchMode !== "watch" || !video || !$("modal").hidden || e.target.closest?.("button")) return;
   if (["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement.tagName)) return;
   const k = e.key.toLowerCase();
   if (k === " ") { e.preventDefault(); togglePlay(); }
@@ -2505,11 +2635,15 @@ function histMatches() {
 /** The filters above the list: queues by how often they were played, champions by name. */
 function renderHistoryFilters() {
   const count = (key) => state.matches.reduce((n, m) => (n.set(key(m), (n.get(key(m)) || 0) + 1), n), new Map());
-  const queues = [...count(queueKey)].sort((x, y) => y[1] - x[1]).slice(0, 4).map(([q]) => q);
+  const allQueues = [...count(queueKey)].sort((x, y) => y[1] - x[1]).map(([q]) => q);
+  const queues = allQueues.slice(0, 3);
   if (hist.queue !== "all" && !queues.includes(hist.queue)) queues.push(hist.queue);
   $("hist-queue").replaceChildren(...["all", ...queues].map((q) => h("button", { class: q === hist.queue ? "active" : "", onclick: () => {
     hist.queue = q; savePref("histQueue", q); renderHistory();
   } }, q === "all" ? "All queues" : q)));
+  if (allQueues.length > 3) $("hist-queue").append(h("select", { "aria-label": "More queues", onchange: (e) => {
+    if (e.target.value) { hist.queue = e.target.value; savePref("histQueue", hist.queue); renderHistory(); }
+  } }, h("option", { value: "" }, "More queues"), ...allQueues.slice(3).map((q) => h("option", { value: q }, q))));
   const champs = [...count((m) => m.champion || "")].filter(([c]) => c).sort((x, y) => x[0].localeCompare(y[0]));
   $("hist-champ").replaceChildren(h("option", { value: "" }, "All champions"),
     ...champs.map(([c, n]) => h("option", { value: c, selected: c === hist.champ }, `${c} (${n})`)));
@@ -2527,7 +2661,7 @@ $("hist-date").addEventListener("change", (e) => {
   const list = histMatches();
   const i = list.findIndex((m) => m.started_at <= end);
   if (i < 0) { toast("No matches on or before that day."); return; }
-  renderHistory(i + 1);
+  renderHistory(i);
   const row = document.querySelector(`#hist-list [data-match="${list[i].id}"]`);
   if (row) { row.scrollIntoView({ block: "center" }); row.classList.add("flash"); setTimeout(() => row.classList.remove("flash"), 1500); }
 });
@@ -2566,7 +2700,7 @@ function historySummary(list) {
       h("div", {},
         h("div", { class: "hs-l" }, `Last ${n} game${n === 1 ? "" : "s"}`),
         h("div", { class: "hs-v num" }, h("span", { class: "up" }, t.w + "W"), " ", h("span", { class: "down" }, t.l + "L")),
-        h("div", { class: "hs-s num" }, pct === null ? "" : `${pct}% win rate`))),
+        h("div", { class: "hs-s num" }, pct === null ? "Results unavailable" : `${pct}% · ${decided} of ${n} results known`))),
     h("div", { class: "hs-block hs-kda" },
       h("div", { class: "hs-l" }, "Average K / D / A"),
       h("div", { class: "hs-v num" }, `${(t.k / n).toFixed(1)} / `, h("span", { class: "down" }, (t.d / n).toFixed(1)), ` / ${(t.a / n).toFixed(1)}`),
@@ -2580,12 +2714,12 @@ function historySummary(list) {
         : h("div", { class: "hs-s" }, "No champions recorded yet")));
 }
 
-function renderHistory(atLeast = 0) {
+function renderHistory(startAt = 0) {
   renderHistoryFilters();
   const list = histMatches();
   $("hist-summary").replaceChildren(...[historySummary(list)].filter(Boolean));
   const box = $("hist-list");
-  hist.shown = 0;
+  hist.shown = startAt;
   if (!list.length) {
     box.replaceChildren(h("div", { class: "empty" }, state.matches.length ? "No matches with these filters." : "No matches yet. Play a game and it shows up here."));
     return;
@@ -2615,7 +2749,8 @@ function renderHistory(atLeast = 0) {
     fillPlayers(next, rows);
   };
   box.replaceChildren(more);
-  do addBatch(); while (hist.shown < atLeast && hist.shown < list.length);
+  if (startAt) more.before(h("button", { class: "ghost", onclick: () => renderHistory(Math.max(0, startAt - HIST_BATCH)) }, "Show newer games"));
+  addBatch();
 }
 
 /** Ask for the players of the rows just drawn, then add teams, CS and kill share to them. */
@@ -2671,92 +2806,119 @@ function historyRow(m) {
 }
 
 /** Open a match, from Home or Matches: in a mode, optionally at a moment or playing a clip. */
+let navigation = 0;
 async function openMatch(id, opts = {}) {
-  state.matchFrom = state.tab === "home" ? "home" : "history";
-  if (opts.mode) { state.matchMode = opts.mode; savePref("matchMode", opts.mode); }
-  state.pendingSeek = opts.event || null;
+  const request = ++navigation;
+  const dest = Footage.destination(state.tab, state.matchFrom, opts, loadPref("matchMode", "watch"));
+  state.matchFrom = dest.from;
+  state.reviewIndex = opts.reviewIndex;
+  state.matchMode = dest.mode;
+  state.opening = true;
+  video?.pause();
   showTab("matches");
   try {
-    if (state.selectedId !== id || !state.details) await selectMatch(id);
-    else renderMatchView();
-    if (opts.clip) playClip(opts.clip);
-    else if (state.pendingSeek && video && video.readyState >= 1) { seekToEvent(state.pendingSeek); state.pendingSeek = null; }
-  } catch (e) { fail(e); }
+    await selectMatch(id);
+    if (request !== navigation || state.tab !== "matches" || state.details?.match.id !== id) return;
+    if (!opts.clip && !opts.event) return;
+    const player = video;
+    if (!player) return toast("Footage unavailable for this match.");
+    const start = () => {
+      if (request !== navigation || player !== video || state.tab !== "matches" || state.matchMode !== "watch") return;
+      if (opts.clip) {
+        const c = state.details.clips.find((row) => row.id === opts.clip.id);
+        if (c) playClip(c);
+        else toast("This clip is no longer available.");
+      } else seekToEvent(opts.event);
+    };
+    if (player.readyState >= 1) start();
+    else player.addEventListener("loadedmetadata", start, { once: true });
+  } catch (e) { if (request === navigation) fail(e); }
+  finally { if (request === navigation) state.opening = false; }
 }
 
 // ================================================================ clips & favorites tabs
 
+let gridVersion = 0;
 async function loadClips() {
-  state.allClips = await invoke("list_clips");
-  renderCounts();
-  renderClips();
+  const version = ++gridVersion;
+  const grid = $("clip-grid");
+  const champs = new Map(state.matches.map((m) => [m.id, m.champion]));
+  const choice = $("clip-champ");
+  const current = choice.value;
+  choice.replaceChildren(h("option", { value: "" }, "All champions"),
+    ...[...new Set(champs.values())].filter(Boolean).sort().map((name) => h("option", { value: name, selected: current === name }, name)));
+  const day = $("clip-date").value;
+  const start = day ? new Date(day + "T00:00:00") : null;
+  const since = start ? start.getTime() / 1000 : 0;
+  const until = start ? start.setDate(start.getDate() + 1) / 1000 : 0;
+  const query = { filter: state.clipFilter, search: $("clip-search").value.trim(),
+    champion: choice.value, involvement: $("clip-event").value, since, until, offset: 0 };
+  state.gridItems = new Map();
+  state.gridDirty = false;
+  state.gridScroll = 0;
+  $("view-clips").scrollTop = 0;
+  const more = h("button", { class: "more-clips", onclick: () => addBatch() });
+  grid.replaceChildren(more);
+  async function addBatch() {
+    more.disabled = true;
+    more.textContent = "Loading clips…";
+    try {
+      const rows = await invoke("clip_page", { query });
+      if (version !== gridVersion) return;
+      if (!query.offset && !rows.length) {
+        const message = !state.clipCounts[0] ? "Your clips will appear here after a match." :
+          query.filter === "fav" && !state.clipCounts[1] ? "Star a clip to keep it here." : "No clips match these filters.";
+        grid.replaceChildren(h("div", { class: "empty", style: "grid-column:1/-1" }, message));
+        return;
+      }
+      const page = rows.slice(0, 120);
+      query.offset += page.length;
+      for (const c of page) {
+        if (state.gridItems.has(c.id)) continue;
+        state.gridItems.set(c.id, c);
+        const champion = champs.get(c.match_id);
+        const card = clipCard(c, {
+          events: null, champion,
+          open: () => { state.gridFocus = card; openClipPlayer(c); },
+          after: loadClips, onStar: gridStar,
+          sub: [champion, shortDate(c.created_at), "Rec " + clock(c.start)].filter(Boolean).join(" · "),
+        });
+        more.before(card);
+      }
+      more.hidden = rows.length <= 120;
+      more.textContent = "Show more clips";
+    } catch (e) {
+      if (version === gridVersion) { more.textContent = "Retry loading clips"; fail(e); }
+    } finally { more.disabled = false; }
+  }
+  await addBatch();
+}
+function gridStar() {
+  if (state.clipFilter === "fav") return loadClips();
 }
 for (const b of $("clip-filter").children) {
   b.addEventListener("click", () => {
     state.clipFilter = b.dataset.filter;
     for (const x of $("clip-filter").children) x.classList.toggle("active", x === b);
-    renderClips();
+    loadClips();
   });
 }
-
+for (const id of ["clip-champ", "clip-date", "clip-event"]) $(id).addEventListener("change", loadClips);
 let searchTimer = 0;
-$("clip-search").addEventListener("input", (e) => {
+$("clip-search").addEventListener("input", () => {
   clearTimeout(searchTimer);
-  searchTimer = setTimeout(() => { state.clipSearch = e.target.value; renderClips(); }, 120);
+  searchTimer = setTimeout(loadClips, 150);
 });
 
-function renderClips() {
-  const grid = $("clip-grid");
-  const all = state.allClips;
-  const q = state.clipSearch.trim().toLowerCase();
-  const champ = Object.fromEntries(state.matches.map((m) => [m.id, m.champion]));
-  const clips = all
-    .filter((c) => state.clipFilter === "all" || (state.clipFilter === "fav" ? c.favorite : (state.clipFilter === "auto") === !!c.auto))
-    .filter((c) => !q || ((c.title || "") + " " + (champ[c.match_id] || "")).toLowerCase().includes(q));
-  if (!clips.length) {
-    const msg = q ? `No clips match “${state.clipSearch.trim()}”.`
-      : state.clipFilter === "fav" ? "No favorites yet. Star a clip to keep it here."
-      : all.length ? "No clips match this filter." : "No clips yet. They appear here after a match, or when you save one from a recording.";
-    grid.replaceChildren(h("div", { class: "empty", style: "grid-column:1/-1" }, msg));
-    return;
-  }
-  // Drawn in batches: thousands of cards at once would make the tab sluggish.
-  const card = (c) => clipCard(c, {
-    events: null,
-    open: () => openClipPlayer(c),
-    after: async () => { await loadClips(); },
-    sub: [champ[c.match_id], shortDate(c.created_at)].filter(Boolean).join(" · "),
-    champion: champ[c.match_id],
-  });
-  const BATCH = 120;
-  let shown = 0;
-  const more = h("button", { class: "more-clips", onclick: () => addBatch() });
-  const addBatch = () => {
-    const next = clips.slice(shown, shown + BATCH);
-    shown += next.length;
-    more.before(...next.map(card));
-    more.hidden = shown >= clips.length;
-    more.textContent = `Show more (${(clips.length - shown).toLocaleString()} left)`;
-  };
-  grid.replaceChildren(more);
-  addBatch();
-}
-
-async function openInMatch(c) {
-  showTab("matches");
-  await selectMatch(c.match_id);
-  const clip = state.details && state.details.clips.find((x) => x.id === c.id);
-  if (clip && video) {
-    if (video.readyState >= 1) playClip(clip);
-    else video.addEventListener("loadedmetadata", function go() { video.removeEventListener("loadedmetadata", go); playClip(clip); });
-  }
+function openInMatch(c) {
+  return openMatch(c.match_id, { clip: c, mode: "watch" });
 }
 
 function openClipPlayer(c) {
   const v = h("video", { src: fileUrl(c.path), controls: true, autoplay: true });
   openModal(true, v,
     h("div", { style: "display:flex;align-items:center;gap:10px;padding:0 4px" },
-      starButton(c, async () => { await loadClips(); }, true),
+      starButton(c, gridStar, true),
       h("div", { style: "flex:1;min-width:0" }, h("div", { style: "font-weight:650" }, c.title || "Clip"), h("div", { class: "sub" }, dateText(c.created_at))),
       c.match_id !== null && state.matches.some((m) => m.id === c.match_id) && h("button", { title: "Watch it on the match's timeline", onclick: async () => { closeModal(); await openInMatch(c); } }, "Open in match"),
       h("button", { onclick: () => invoke("show_in_folder", { path: c.path }).catch(fail) }, "File"),
@@ -2914,11 +3076,13 @@ function audioCard(s, field, check, card) {
   const wholeVol = field("Whole computer volume", null, vol("s-audio-whole-vol", a.system_volume ?? 100), true);
   const micDev = h("select", { id: "s-audio-mic-dev" }, h("option", { value: "" }, "Default microphone (Windows)"));
   const micDevField = field("Microphone", "The one to record. Riftclips uses the Windows default if this one isn't plugged in.", micDev, true);
+  if (a.mic_device) micDev.append(h("option", { value: a.mic_device, selected: true }, "Checking selected microphone…"));
   invoke("list_microphones").then((mics) => {
     const known = (mics || []).some(([id]) => id === a.mic_device);
     micDev.replaceChildren(h("option", { value: "", selected: !a.mic_device }, "Default microphone (Windows)"),
       ...(mics || []).map(([id, name]) => h("option", { value: id, selected: id === a.mic_device }, name)),
-      a.mic_device && !known ? h("option", { value: a.mic_device, selected: true }, "Chosen microphone (not plugged in)") : null);
+      a.mic_device && !known ? h("option", { value: a.mic_device, selected: true }, "Disconnected · Windows default will be used") : null);
+    if (micDev.isConnected) savedForm.set(micDev.id, micDev.value);
   }).catch(() => {});
   const sync = () => {
     discordVol.hidden = !discord.checked;
@@ -3015,13 +3179,22 @@ function renderSettings(info) {
       field("Recognise champions from video", "For imported matches still without a champion: looks at a few frames of each match's clips and recognises the champion from its ability icons. The first run spends a minute finding where your HUD shows them. Uses the whole processor, so run it when you are not playing.",
         h("button", { type: "button", id: "op-detect", onclick: () => detectChampions().catch(fail) }, "Recognise from video"))),
     card("Online history",
-      h("p", { class: "dim card-note" }, "Uploads your match history (no videos) to your own Supabase project, so the Riftclips website can show it on your phone or any browser while this PC is off. See web/SETUP.md for setting up the project."),
+      h("p", { class: "dim card-note" }, "Full match videos stay on this PC. Signing in can upload your match history and selected clips to your Supabase project. Clips include their saved audio, which can contain voice chat or microphone audio. Review and save the rules below before signing in."),
       field("Project URL", "From Supabase: Project Settings > API.", h("input", { type: "text", id: "s-cloud-url", value: s.cloud?.url || "", placeholder: "https://abcd.supabase.co", style: "width:260px" })),
       field("Public key", "The anon or publishable key from Project Settings > API Keys (never the service role or secret key).", h("input", { type: "text", id: "s-cloud-key", value: s.cloud?.anon_key || "", style: "width:260px" })),
       field("Upload new matches automatically", "After each match, and every 15 minutes if anything changed. Never during a game.", check("s-cloud-auto", s.cloud?.auto_upload !== false)),
-      field("Put favorite clips online", "As 720p60 copies (about 7 MB for 15 seconds) that play on your phone. Un-starring a clip takes it down again.", check("s-cloud-favs", s.cloud?.clips_favorites !== false)),
-      field("Also clips from the last … days", "Every clip made in these days, whether starred or not; older ones come down by themselves. 0 turns this off.", num("s-cloud-days", s.cloud?.clips_recent_days ?? 7, 0, 365)),
+      field("Put favorite clips online", "As 720p60 copies (about 7 MB for 15 seconds) that play on your phone. A clip can stay online after you unstar it if it is recent or set to Always.", check("s-cloud-favs", s.cloud?.clips_favorites !== false)),
+      field("Days of recent clips to upload", "Every clip made in these days, whether starred or not; older ones come down by themselves. 0 turns this off.", num("s-cloud-days", s.cloud?.clips_recent_days ?? 7, 0, 365)),
       field("Space for clips online (MB)", "Supabase's free plan holds 1 GB; going over is billed or blocked. Clips you keep online come first, then favorites, then the newest, until this is full; the rest stay off. 0 means no limit.", num("s-cloud-budget", s.cloud?.clips_budget_mb ?? 900, 0, 100000, 50)),
+      h("div", { class: "upload-preview" },
+        h("button", { type: "button", onclick: previewUpload }, "Preview clip uploads"),
+        h("button", { type: "button", onclick: () => {
+          $("s-cloud-favs").checked = false;
+          $("s-cloud-days").value = 0;
+          checkSettings();
+          $("upload-estimate").textContent = "Only clips individually set to Always can upload. Saving may remove other clips from the website.";
+        } }, "Turn off automatic clip selection"),
+        h("p", { id: "upload-estimate", class: "card-note", role: "status" })),
       h("div", { id: "cloud-box", class: "cloud-box" })),
     card("Updates",
       field("Version", info.version ? `${info.version}${info.version_date ? " · " + new Date(info.version_date).toLocaleDateString([], { year: "numeric", month: "short", day: "numeric" }) : ""}` : "Unknown (built without git)",
@@ -3039,10 +3212,44 @@ function renderSettings(info) {
       field("Mark a moment while playing", "Adds a marker to the timeline. Examples: F9, Ctrl+F8, Alt+M.", h("input", { type: "text", id: "s-mark", value: s.hotkeys.mark })),
       field("ffmpeg location", info.ffmpeg_found ? "ffmpeg was found. Leave empty to find it automatically." : "ffmpeg was NOT found: recordings cannot be finalized or cut. Install it or enter the path to ffmpeg.exe.",
         h("input", { type: "text", id: "s-ffmpeg", value: s.ffmpeg_path || "", placeholder: "automatic" }))),
-    h("div", { class: "save-bar" }, h("span", { class: "dim" }, "Recording settings apply from the next match."), h("button", { class: "primary", type: "submit" }, "Save settings"))));
+    h("div", { class: "save-bar" }, h("span", { class: "dim" }, "Recording settings apply from the next match."), h("button", { class: "primary", id: "save-settings", type: "submit", disabled: true }, "Save settings"))));
+  savedForm = settingsValues();
+  settingsDirty = false;
   buildSettingsNav();
   cloudRefresh();
 }
+
+let previewVersion = 0;
+async function previewUpload(e) {
+  const button = e.currentTarget, out = $("upload-estimate");
+  const version = ++previewVersion;
+  button.disabled = true;
+  out.textContent = "Checking local files…";
+  try {
+    const [n, bytes, skipped, tracks] = await invoke("preview_upload", {
+      favorites: $("s-cloud-favs").checked, days: Number($("s-cloud-days").value), mb: Number($("s-cloud-budget").value),
+    });
+    if (version !== previewVersion) return;
+    const sound = tracks.map((t) => t.replace(/^mix:/, "").split(",").map((s) => SOURCE_NAMES[s] || s).join(" + "));
+    out.textContent = n ? `${n} clips eligible · about ${bytesText(bytes)} · audio mixes include ${sound.join(" / ")}.` : "No clips eligible. Only match history will upload.";
+    if (skipped) out.textContent += " " + skipped + " over budget.";
+  } catch (err) { out.textContent = String(err); }
+  finally { button.disabled = false; }
+}
+
+let savedForm = new Map(), settingsDirty = false;
+function settingsValues() {
+  return new Map([...$("settings-form").querySelectorAll("[id^='s-']")]
+    .filter((el) => el.matches("input,select,textarea"))
+    .map((el) => [el.id, el.type === "checkbox" ? el.checked : el.value]));
+}
+function checkSettings() {
+  previewVersion++;
+  $("upload-estimate").textContent = "";
+  settingsDirty = [...settingsValues()].some(([key, value]) => savedForm.get(key) !== value);
+  $("save-settings").disabled = !settingsDirty;
+}
+for (const event of ["change", "input"]) $("settings-form").addEventListener(event, checkSettings);
 
 $("settings-form").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -3124,6 +3331,7 @@ function renderCloud(box, st) {
       return;
     }
     const signIn = async () => {
+      if (settingsDirty) return toast("Save your upload settings before signing in.", true);
       const email = $("cloud-email").value.trim();
       cloudEmail = email;
       await invoke("cloud_sign_in", { url: $("s-cloud-url").value, anonKey: $("s-cloud-key").value, email, password: $("cloud-password").value });
@@ -3190,7 +3398,7 @@ async function recutClips() {
     if (r.failed.length) parts.push(`${n(r.failed.length, "clip", "clips")} could not be replaced (if one is playing, close it and try again): ${r.failed.slice(0, 3).join("; ")}`);
     out.textContent = parts.join(" ");
     toast(parts[0]);
-    state.allClips = await invoke("list_clips");
+    state.gridDirty = true;
     if (state.selectedId !== null) await refreshDetails();
   } catch (e) {
     out.textContent = "";
@@ -3330,7 +3538,7 @@ async function outplayedImport(sum) {
   footer.replaceChildren(h("button", { class: "primary", onclick: closeModal }, "OK"));
   $("op-summary").textContent = "";
   await loadMatches().catch(() => {});
-  if (state.allClips) await loadClips().catch(() => {});
+  state.gridDirty = true;
   // Fill in champions straight away if the League client is open.
   fillChampions().catch(() => { const out = $("op-fill-result"); if (out) out.textContent = "Open the League client and press Fill in champions to add the champion to each imported match."; });
 }
@@ -3390,7 +3598,7 @@ setInterval(() => { if (!document.hidden) checkUpdates(false); }, 10 * 60 * 1000
 window.addEventListener("focus", () => {
   if (state.tab === "home") loadMatches().then(renderHome).catch(fail);
   if (state.tab === "matches") loadMatches().catch(fail);
-  if (state.tab === "clips") loadClips().catch(fail);
+  if (state.tab === "clips") loadLibrary().then(() => state.gridDirty && loadClips()).catch(fail);
 });
 
 (async () => {

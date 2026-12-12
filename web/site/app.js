@@ -262,7 +262,7 @@ const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 /** What a hash shows: a tab root, a champion or a match. */
 function parse(hash) {
   let m;
-  if ((m = hash.match(/^#\/m\/(\d+)$/))) return { kind: "match", id: Number(m[1]) };
+  if ((m = hash.match(/^#\/m\/(\d+)(?:\?clip=(\d+))?$/))) return { kind: "match", id: Number(m[1]), clip: m[2] ? Number(m[2]) : null };
   if ((m = hash.match(/^#\/c\/(.+)$/))) return { kind: "champion", name: decodeURIComponent(m[1]) };
   if ((m = hash.match(/^#\/clip\/(\d+)$/))) return { kind: "clip", id: Number(m[1]) };
   const tab = (hash.match(/^#\/(matches|clips|champions|insights|me)$/) || [])[1];
@@ -289,7 +289,7 @@ function makeScreen(hash) {
     scr.build = (s) => buildChampion(s, r.name);
   } else {
     scr.title = "Match";
-    scr.build = (s) => buildMatch(s, r.id);
+    scr.build = (s) => buildMatch(s, r.id, r.clip);
   }
   return scr;
 }
@@ -808,7 +808,7 @@ async function loadClips() {
   if (data.clips) return data.clips;
   const all = [];
   for (let from = 0; ; from += 1000) {
-    const { data: rows, error } = await sb.from("clips").select("id,match_id,created_at,info").order("created_at", { ascending: false }).range(from, from + 999);
+    const { data: rows, error } = await sb.from("clips").select("id,match_id,created_at,info").order("created_at", { ascending: false }).order("id", { ascending: false }).range(from, from + 999);
     if (error) {
       // No clips table yet (web/supabase/clips.sql not run): no clips.
       if (/clips|relation|schema cache/i.test(error.message || "")) { data.clips = []; return []; }
@@ -834,7 +834,7 @@ async function fileUrls(paths) {
   return new Map(paths.map((p) => [p, signedUrls.get(p)?.url || null]));
 }
 
-const clipLength = (c) => `${Math.max(1, Math.round((c.end || 0) - (c.start || 0)))} s`;
+const clipLength = (c) => clock(Math.max(1, Math.round((c.end || 0) - (c.start || 0))));
 function clipChampion(c) {
   const m = data.index && data.index.find((x) => x.id === c.match_id);
   return m ? m.c : "";
@@ -847,7 +847,7 @@ function clipCard(c, thumbs) {
   setPicture(th, url);
   const champ = clipChampion(c);
   return h("a", { class: "cl-card", href: `#/clip/${c.id}`, onclick: (e) => { e.preventDefault(); go(`#/clip/${c.id}`); } },
-    th, h("b", {}, c.title || "Clip"), h("span", { class: "dim num" }, [champ, dayLabel(c.created_at)].filter(Boolean).join(" · ")));
+    th, h("b", {}, c.title || "Clip"), h("span", { class: "dim num" }, [champ, "Rec " + clock(c.start), dayLabel(c.created_at)].filter(Boolean).join(" · ")));
 }
 
 /** The clips of one match, on its page. */
@@ -870,19 +870,50 @@ async function buildClips(scr) {
       h("p", {}, "Riftclips on your PC puts your favorite clips, and every clip from the last few days, online after each upload. Settings › Online history chooses which.")));
     return;
   }
-  const list = all.filter((c) => clipFilter === "all" || c.favorite);
+  const champions = new Map((data.index || []).map((m) => [m.id, m.c]));
+  const search = h("input", { type: "search", value: scr.search || "", placeholder: "Champion or clip title", "aria-label": "Search clips",
+    style: "width:100%;min-height:42px;font-size:16px;margin:6px 0 10px" });
   const chips = h("div", { class: "chips", role: "tablist", "aria-label": "Which clips" }, ...[["all", "All"], ["fav", "Favorites"]].map(([k, label]) =>
     h("button", { type: "button", role: "tab", class: k === clipFilter ? "on" : "", "aria-selected": String(k === clipFilter), onclick: () => { clipFilter = k; setPref("clipFilter", k); buildClips(scr); } }, label)));
   const grid = h("div", { class: "cl-grid" });
-  put(scr.body, title, h("div", { class: "sticky-chips" }, chips),
-    list.length ? grid : h("div", { class: "empty" }, "No favorites online. Star a clip in Riftclips to put it here."));
-  // Thumbnails in batches as the grid is drawn.
-  const BATCHC = 40;
-  for (let i = 0; i < list.length; i += BATCHC) {
-    const part = list.slice(i, i + BATCHC);
-    const thumbs = await fileUrls(part.map((c) => c.thumb)).catch(() => new Map());
-    grid.append(...part.map((c) => clipCard(c, thumbs)));
+  const more = h("button", { type: "button", style: "width:100%;margin:12px 0" }, "Show more clips");
+  put(scr.body, title, h("div", { class: "sticky-chips" }, chips, search), grid, more);
+  function draw() {
+    scr.clipObserver?.disconnect();
+    const version = scr.clipVersion = (scr.clipVersion || 0) + 1;
+    const q = (scr.search = search.value).trim().toLowerCase();
+    const list = all.filter((c) => (clipFilter === "all" || c.favorite) &&
+      (!q || ((c.title || "") + " " + (champions.get(c.match_id) || "")).toLowerCase().includes(q)));
+    grid.replaceChildren();
+    more.hidden = !list.length;
+    if (!list.length) { grid.append(h("p", { class: "empty" }, "No clips match these filters.")); return; }
+    let offset = 0, lastDay;
+    const add = async () => {
+      if (version !== scr.clipVersion || offset >= list.length) return;
+      scr.clipObserver?.disconnect();
+      more.disabled = true;
+      const part = list.slice(offset, offset + 40);
+      offset += part.length;
+      const thumbs = await fileUrls(part.map((c) => c.thumb)).catch(() => new Map());
+      if (version !== scr.clipVersion) return;
+      for (const c of part) {
+        const day = dayLabel(c.created_at);
+        if (day !== lastDay) grid.append(h("h3", { style: "grid-column:1/-1" }, day));
+        lastDay = day;
+        grid.append(clipCard(c, thumbs));
+      }
+      more.disabled = false;
+      more.hidden = offset >= list.length;
+      if (!more.hidden) scr.clipObserver?.observe(more);
+    };
+    more.onclick = add;
+    if (typeof IntersectionObserver !== "undefined") scr.clipObserver = new IntersectionObserver((entries) => {
+      if (!more.disabled && entries.some((e) => e.isIntersecting)) add();
+    }, { root: scr.el, rootMargin: "480px 0px" });
+    add();
   }
+  search.addEventListener("input", draw);
+  draw();
 }
 
 async function buildClip(scr, id) {
@@ -903,7 +934,7 @@ async function buildClip(scr, id) {
     h("div", { class: "card cl-info" },
       h("h2", {}, c.title || "Clip", c.favorite ? h("span", { class: "cl-fav" }, icon("star")) : null),
       h("p", { class: "dim num" }, [clipChampion(c), dateText(c.created_at), clipLength(c)].filter(Boolean).join(" · ")),
-      m ? h("button", { type: "button", onclick: () => go(`#/m/${m.id}`) }, `Open the match: ${m.c || "match"}, ${m.r === "win" ? "Victory" : m.r === "loss" ? "Defeat" : "no result"}`) : null));
+      m ? h("button", { type: "button", onclick: () => go(`#/m/${m.id}?clip=${c.id}`) }, `Open the match: ${m.c || "match"}, ${m.r === "win" ? "Victory" : m.r === "loss" ? "Defeat" : "no result"}`) : null));
   // Starts at once when the browser allows it (it usually does after a tap).
   video.play().catch(() => {});
 }
@@ -1043,7 +1074,7 @@ function passwordCard() {
 
 // ================================================================ one match
 
-async function buildMatch(scr, id) {
+async function buildMatch(scr, id, selectedClip) {
   scr.body.classList.add("wide");
   if (!data.details.has(id)) put(scr.body, h("div", { class: "card sk-card tall", "aria-busy": "true", "aria-label": "Loading match" }));
   const d = await loadDetails(id);
@@ -1092,10 +1123,10 @@ async function buildMatch(scr, id) {
             : sbBuild(me));
     };
     drawTab();
-    put(scr.body, sbMatchHead(m, s, me, players, opgg), timelineCard(d.events || [], clipsHere, m), tabsBox);
+    put(scr.body, sbMatchHead(m, s, me, players, opgg), timelineCard(d.events || [], clipsHere, m, selectedClip), tabsBox);
     return;
   }
-  put(scr.body, head, timelineCard(d.events || [], clipsHere, m), deathsOnline(d), h("div", { class: "mw-below" }, teamsCard(players, opgg.players || []), goldCard(s, m)));
+  put(scr.body, head, timelineCard(d.events || [], clipsHere, m, selectedClip), deathsOnline(d), h("div", { class: "mw-below" }, teamsCard(players, opgg.players || []), goldCard(s, m)));
 }
 
 /** How each death happened, when Riftclips has read the game's timeline. */
@@ -1639,7 +1670,7 @@ function multikillGroups(events) {
  * thumbnail and a play button: the video is fetched only once play is
  * pressed. After that, other moments play straight away.
  */
-function timelineCard(events, clips, m) {
+function timelineCard(events, clips, m, selectedClip) {
   const kind = (e) => {
     if (e.type === "champion_kill") return { killer: "kill", victim: "death", assist: "assist" }[e.involvement] || "other";
     if (OBJECTIVES.has(e.type)) return e.involvement === "enemy" ? "theirs" : "ours";
@@ -1820,7 +1851,7 @@ function timelineCard(events, clips, m) {
   };
   draw();
   if (clips.length) {
-    const first = clips.slice().sort((a, b) => (b.favorite - a.favorite) || (a.start - b.start))[0];
+    const first = clips.find((c) => c.id === selectedClip) || clips.slice().sort((a, b) => (b.favorite - a.favorite) || (a.start - b.start))[0];
     load(first, first.start, first.title || "Clip", gameClock(first.start), false);
   }
   return h("div", { class: "mw" + (player ? " has-player" : "") },

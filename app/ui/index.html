@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="frost.css" data-theme="frost" disabled>
 <link rel="stylesheet" href="linen.css" data-theme="linen">
 <link rel="stylesheet" href="nightrelay.css" data-theme="night" disabled>
+<link rel="stylesheet" href="workspace.css">
 <script>
   // The chosen look, before anything is drawn (Settings › Appearance › Theme;
   // app.js keeps this copy in step with the saved setting).
@@ -89,6 +90,11 @@
       </div>
       <input type="search" id="clip-search" placeholder="Search clips by name or champion" aria-label="Search clips">
     </div>
+    <div class="clip-tools">
+      <select id="clip-champ" aria-label="Champion"></select>
+      <select id="clip-event" aria-label="Event"><option value="">All events</option><option value="killer">Kills</option><option value="victim">Deaths</option><option value="assist">Assists</option></select>
+      <label>Match date <input id="clip-date" type="date"></label>
+    </div>
     <div class="cards" id="clip-grid"></div>
   </section>
 
@@ -112,6 +118,7 @@
 <div class="tip" id="tip" hidden></div>
 
 <script src="insights.js"></script>
+<script src="footage.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

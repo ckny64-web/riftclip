@@ -10,7 +10,7 @@ mod clips;
 mod sync;
 
 pub use api::{Client, Config, Error, Session};
-pub use clips::{sync_clips, wanted as clip_wanted, ClipOptions, ClipReport};
+pub use clips::{preview as preview_clips, sync_clips, wanted as clip_wanted, ClipOptions, ClipReport};
 pub use sync::{payload, sync, Report};
 
 use library::Library;

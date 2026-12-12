@@ -92,6 +92,21 @@ fn hash(s: &str) -> String {
     format!("{h:016x}")
 }
 
+/// Preview the proposed rules without contacting the server or changing a clip.
+pub fn preview(lib: &Library, opts: ClipOptions, now: i64) -> Result<(usize, i64, usize, Vec<String>), Error> {
+    let e = |e: library::Error| Error::Other(e.to_string());
+    let clips = lib.clips(None).map_err(e)?;
+    let online = lib.cloud_clips().map_err(e)?;
+    let candidates = clips.iter().filter(|c| wanted(c, opts, now) && Path::new(&c.path).is_file()).collect();
+    let size = |c: &ClipRow| online.get(&c.id).map(|x| x.2).filter(|n| *n > 0).unwrap_or_else(|| estimate(c));
+    let (selected, skipped) = fit_budget(candidates, &size, opts.budget_bytes);
+    let mut mixes: Vec<_> = selected.iter().map(|c| c.audio_tracks.first().cloned()
+        .unwrap_or_else(|| "original audio".to_string())).collect();
+    mixes.sort();
+    mixes.dedup();
+    Ok((selected.len(), selected.into_iter().map(size).sum(), skipped, mixes))
+}
+
 /// Bring the clips online in line with `opts`. Web copies are made in
 /// `work_dir` and removed once sent. `progress(done, total)`; `stop` is
 /// checked between clips. Expects a fresh session (see [`crate::sync`]).

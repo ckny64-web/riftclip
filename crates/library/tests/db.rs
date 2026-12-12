@@ -257,3 +257,35 @@ fn match_stats_and_history() {
     lib.delete_match(id).unwrap();
     assert!(lib.gold_samples(id).unwrap().is_empty());
 }
+
+#[test]
+fn clip_pages_preserve_ties_filters_and_detached_clips() {
+    use library::db::ClipQuery;
+    let mut db = Library::open_in_memory().unwrap();
+    let mid = db.insert_match(&new_match(100)).unwrap();
+    db.insert_event(mid, &event(Some(1), EventType::ChampionKill, Involvement::Victim, 5.0, "death")).unwrap();
+    let clips: Vec<_> = (0..123).map(|i| NewClip {
+        match_id: Some(mid), start: i as f64 * 10.0, end: i as f64 * 10.0 + 9.0,
+        path: format!("{i}.mp4"), thumbnail_path: None, title: format!("play {i}"),
+        auto: i != 0, created_at: 200,
+    }).collect();
+    let ids = db.insert_clips(&clips).unwrap();
+    db.set_favorite(ids[0], true).unwrap();
+    assert_eq!(db.clip_counts().unwrap(), (123, 1));
+    let mut q = ClipQuery { search: "ahRI".into(), since: 100, until: 101, ..Default::default() };
+    let first = db.clip_page(&q).unwrap();
+    assert_eq!(first.len(), 121);
+    q.offset = 120;
+    let next = db.clip_page(&q).unwrap();
+    assert_eq!(next.len(), 3);
+    assert_eq!(first[120].id, next[0].id);
+    assert_eq!(next[0].id, ids[2]);
+    q.offset = 0;
+    q.involvement = "victim".into();
+    assert_eq!(db.clip_page(&q).unwrap().len(), 1);
+    q.filter = "auto".into();
+    assert!(db.clip_page(&q).unwrap().is_empty());
+    db.delete_match(mid).unwrap();
+    let q = ClipQuery { filter: "fav".into(), since: 200, ..Default::default() };
+    assert_eq!(db.clip_page(&q).unwrap()[0].id, ids[0]);
+}

@@ -48,9 +48,14 @@ pub fn match_details(state: State<AppState>, id: i64) -> Result<MatchDetails, St
     })
 }
 
-#[tauri::command]
-pub fn list_clips(state: State<AppState>) -> Result<Vec<ClipRow>, String> {
-    lib(&state)?.clips(None).map_err(|e| e.to_string())
+#[tauri::command(async)]
+pub fn clip_counts(state: State<AppState>) -> Result<(i64, i64), String> {
+    lib(&state)?.clip_counts().map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
+pub fn clip_page(state: State<AppState>, query: library::db::ClipQuery) -> Result<Vec<ClipRow>, String> {
+    lib(&state)?.clip_page(&query).map_err(|e| e.to_string())
 }
 
 /// Cut a clip out of a match's recording. Runs ffmpeg, so it is async to keep

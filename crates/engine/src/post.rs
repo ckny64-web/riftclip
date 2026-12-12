@@ -37,6 +37,8 @@ pub struct PostReport {
     pub recordings_deleted: usize,
     /// Non-fatal problems, in plain words.
     pub warnings: Vec<String>,
+    /// Keep the source pending until a subsequent retry can finish these cuts.
+    pub failed_cuts: usize,
     /// Other things worth logging.
     pub notes: Vec<String>,
 }
@@ -57,6 +59,7 @@ impl PostJob {
             } else {
                 None
             };
+            let mut discard = Vec::new();
             let recording = if let Some(first) = earlier {
                 // Rejoined match: the earlier part, then this one.
                 let joined = matches_dir(&self.base_dir).join(format!("{}.joined.mp4", self.stem));
@@ -67,9 +70,10 @@ impl PostJob {
                 let _ = std::fs::remove_file(&part);
                 match joined_ok {
                     Ok(()) => {
-                        let _ = std::fs::remove_file(&first);
-                        let _ = std::fs::remove_file(raw);
+                        // Publish the joined file before disposing of either input.
                         std::fs::rename(&joined, &final_path)?;
+                        if first != final_path { discard.push(first); }
+                        discard.push(raw.clone());
                         final_path
                     }
                     Err(e) => {
@@ -81,7 +85,7 @@ impl PostJob {
             } else {
                 match ffmpeg.remux_synced(raw, &final_path, self.audio_shift_ms) {
                     Ok(()) => {
-                        let _ = std::fs::remove_file(raw);
+                        discard.push(raw.clone());
                         lib.set_audio_shift(self.match_id, self.audio_shift_ms)?;
                         final_path
                     }
@@ -92,8 +96,10 @@ impl PostJob {
                     }
                 }
             };
-            let bytes = std::fs::metadata(&recording).map(|m| m.len()).unwrap_or(0);
+            let bytes = std::fs::metadata(&recording)?.len();
+            if bytes == 0 { return Err(std::io::Error::other("Empty recording").into()); }
             lib.set_recording(self.match_id, Some(&path_string(&recording)), bytes)?;
+            for input in discard { let _ = std::fs::remove_file(input); }
 
             // 2. Full-resolution picture for the player (mid-game frame).
             let thumbs = thumbs_dir(&self.base_dir);
@@ -110,10 +116,10 @@ impl PostJob {
             report.recording = Some(recording);
         } else if self.raw_path.is_some() {
             report.warnings.push("the recording file is missing".into());
-            lib.set_recording(self.match_id, None, 0)?;
+            return Ok(report);
         }
 
-        lib.set_post_done(self.match_id)?;
+        if report.failed_cuts == 0 { lib.set_post_done(self.match_id)?; }
 
         // 4. Retention: only the most recent full recordings stay; clips stay.
         report.recordings_deleted = crate::manage::apply_retention(lib, &self.retention, self.now_unix, Some(self.match_id))
@@ -157,10 +163,16 @@ fn cut_auto_clips(lib: &mut Library, ffmpeg: &Ffmpeg, t: &ClipTarget, rules: &Au
         let start = match ffmpeg.cut(t.recording, plan.start, plan.end, &clip) {
             Ok(start) => start,
             Err(e) => {
+                report.failed_cuts += 1;
                 report.warnings.push(format!("could not cut clip '{}': {e}", plan.title));
                 continue;
             }
         };
+        if !std::fs::metadata(&clip).is_ok_and(|m| m.len() > 0) {
+            report.failed_cuts += 1;
+            report.warnings.push(format!("No video written for '{}'", plan.title));
+            continue;
+        }
         let clip_thumb = dir.join(format!("{name}.jpg"));
         let thumb_ok = ffmpeg.thumbnail(&clip, (plan.end - start) * 0.5, &clip_thumb).is_ok();
         let id = lib.insert_clip(&NewClip {
@@ -189,7 +201,8 @@ pub fn resume(lib: &mut Library, ffmpeg: &Ffmpeg, match_id: i64, base_dir: &std:
     let m = lib.get_match(match_id)?;
     let Some(mut recording) = m.recording_path.as_deref().map(PathBuf::from).filter(|p| p.is_file()) else {
         if m.recording_path.is_some() {
-            lib.set_recording(match_id, None, 0)?;
+            report.warnings.push("Recording unavailable. Recovery will retry on next start.".into());
+            return Ok(report);
         }
         lib.set_post_done(match_id)?;
         return Ok(report);
@@ -203,9 +216,10 @@ pub fn resume(lib: &mut Library, ffmpeg: &Ffmpeg, match_id: i64, base_dir: &std:
         std::fs::create_dir_all(matches_dir(base_dir))?;
         match ffmpeg.remux(&recording, &final_path) {
             Ok(()) => {
-                let _ = std::fs::remove_file(&recording);
-                let bytes = std::fs::metadata(&final_path).map(|m| m.len()).unwrap_or(0);
+                let bytes = std::fs::metadata(&final_path)?.len();
+                if bytes == 0 { return Err(std::io::Error::other("Empty recording").into()); }
                 lib.set_recording(match_id, Some(&path_string(&final_path)), bytes)?;
+                let _ = std::fs::remove_file(&recording);
                 recording = final_path;
             }
             Err(e) => {
@@ -235,7 +249,7 @@ pub fn resume(lib: &mut Library, ffmpeg: &Ffmpeg, match_id: i64, base_dir: &std:
 
     let target = ClipTarget { match_id, recording: &recording, base_dir, stem: &stem };
     cut_auto_clips(lib, ffmpeg, &target, rules, duration, 0.0, now_unix, &mut report)?;
-    lib.set_post_done(match_id)?;
+    if report.failed_cuts == 0 { lib.set_post_done(match_id)?; }
     report.recording = Some(recording);
     Ok(report)
 }

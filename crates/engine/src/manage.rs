@@ -29,8 +29,15 @@ fn replace_file(tmp: &Path, path: &Path) -> Result<(), String> {
 /// race for its file.
 static CLIP_FILES: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-fn remove(path: &str) {
-    let _ = std::fs::remove_file(path);
+// A missing file in a reachable directory is already gone. A missing
+// directory might be an unplugged archive drive, so keep its database row.
+fn remove(path: &str) -> Result<(), String> {
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound
+            && Path::new(path).parent().is_some_and(Path::is_dir) => Ok(()),
+        Err(e) => Err(format!("Could not delete {path}. Close any player using the file, check the drive and retry. {e}")),
+    }
 }
 
 /// Cut `[start, end]` seconds out of a match's recording and add it to the
@@ -159,11 +166,13 @@ pub fn set_clip_audio(lib: &Library, ffmpeg: &Ffmpeg, clip_id: i64, audio: &str,
 
 /// Remove a clip from the library and delete its files.
 pub fn delete_clip(lib: &Library, clip_id: i64) -> Result<(), String> {
-    let clip = lib.delete_clip(clip_id).map_err(|_| "That clip no longer exists.".to_string())?;
-    remove(&clip.path);
+    let _guard = CLIP_FILES.lock().unwrap_or_else(|e| e.into_inner());
+    let clip = lib.get_clip(clip_id).map_err(|e| e.to_string())?;
+    remove(&clip.path)?;
     if let Some(t) = &clip.thumbnail_path {
-        remove(t);
+        remove(t)?;
     }
+    lib.delete_clip(clip_id).map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -172,7 +181,7 @@ pub fn delete_clip(lib: &Library, clip_id: i64) -> Result<(), String> {
 pub fn delete_recording(lib: &Library, match_id: i64) -> Result<(), String> {
     let m = lib.get_match(match_id).map_err(|_| "That match no longer exists.".to_string())?;
     if let Some(p) = &m.recording_path {
-        remove(p);
+        remove(p)?;
     }
     lib.set_recording(match_id, None, 0).map_err(|e| e.to_string())
 }
@@ -181,10 +190,10 @@ pub fn delete_recording(lib: &Library, match_id: i64) -> Result<(), String> {
 pub fn delete_match(lib: &Library, match_id: i64) -> Result<(), String> {
     let m = lib.get_match(match_id).map_err(|_| "That match no longer exists.".to_string())?;
     if let Some(p) = &m.recording_path {
-        remove(p);
+        remove(p)?;
     }
     if let Some(p) = &m.thumbnail_path {
-        remove(p);
+        remove(p)?;
     }
     lib.delete_match(match_id).map_err(|e| e.to_string())
 }
@@ -194,9 +203,12 @@ pub fn delete_match(lib: &Library, match_id: i64) -> Result<(), String> {
 /// is never touched. Returns how many recordings were deleted.
 pub fn apply_retention(lib: &Library, policy: &library::retention::Policy, now_unix: i64, protect: Option<i64>) -> Result<usize, String> {
     let recordings = lib.recordings().map_err(|e| e.to_string())?;
+    // This applies to every entry point, including a settings change during recovery.
+    let pending: std::collections::HashSet<_> = lib.unfinished_matches()
+        .map_err(|e| e.to_string())?.into_iter().collect();
     let mut deleted = 0;
     for id in library::retention::plan(&recordings, now_unix, policy) {
-        if Some(id) == protect {
+        if Some(id) == protect || pending.contains(&id) {
             continue;
         }
         delete_recording(lib, id)?;
